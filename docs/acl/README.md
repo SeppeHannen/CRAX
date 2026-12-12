@@ -14,6 +14,20 @@ draft. What stays here are their mock figures, drawn from invented data by
 `scripts/analysis/research_question_figures` into
 `design/figures/research_questions/`.
 
+## Branches
+
+Every branch is on GitHub (`origin`, SeppeHannen/CRAX); state of 2026-12-12.
+
+| Branch | What it holds | Plan |
+|---|---|---|
+| `generalization` | the current work: the plan below, `thesis.md`, the research-question figures. Contains every branch in the last row. | work here; merge into `main` by pull request once reviewed, as `episode-review` was (PR #1) |
+| `main` | upstream CRAX plus the episode review | receives `generalization` |
+| `replay-checkpoint` | `training.replay`: a W&B checkpoint rolled out on chosen contexts and handed to the episode reviewer (2026-10-16; its two commits are on no other branch) | parked; bring it onto `generalization` when a step needs to watch a checkpoint, otherwise delete it |
+| `cost-tail`, `contextual-review`, `contextual-learner`, `experiment/goal_point_learners_500M`, `snellius`, `episode-review` | finished work of October and early November, all contained in `generalization` | nothing left to do; can be deleted. The tag `experiments-2026-10` (the tip of `cost-tail`) keeps the October experiments reproducible |
+
+Not in git: `.venv/`, `models/`, `runs/` (checkpoints, logs, score tables) and
+`../crax-data` (replays, the thesis archive). Results live in W&B.
+
 ## The question
 
 Does a policy that stays within its cost budget on the environments it trained
