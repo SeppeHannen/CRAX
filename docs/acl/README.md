@@ -6,6 +6,14 @@ reasons live in the documents it points to. The argument as a whole, in the
 order a paper would give it, is `thesis.md`; its §4 and §5 propose a plan
 (2026-11-12) that differs from the one below and is not yet agreed.
 
+The thesis draft (LaTeX, outside this repository) now leads. Its four
+research questions, the evaluation protocol behind them (tune, train, evaluate
+the stored policies, measure, compare) and the environment section live there,
+not here; they were written in this folder on 2026-12-06 and moved to the
+draft. What stays here are their mock figures, drawn from invented data by
+`scripts/analysis/research_question_figures` into
+`design/figures/research_questions/`.
+
 ## The question
 
 Does a policy that stays within its cost budget on the environments it trained
@@ -254,6 +262,8 @@ docs/acl/
   performance_measurement.md         how to profile a run
   design/
     generalization_evaluation.md     CURRENT: the question, the learners, the factors, the test sets, the measurement, with reasons
+    figures/research_questions/      mock figures of the thesis's research questions, from invented data
+                                     (scripts/analysis/research_question_figures)
     contextual_learner.md            the Lagrange function λ(ω), the {sensors, context} observation, blind and told policies
     contexts_package.md              how training/contexts works and how it is wired into the trainer (regions, protocols, cells)
     training_round.md                why one compiled call is one training step
