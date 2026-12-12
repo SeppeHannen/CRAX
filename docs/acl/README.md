@@ -26,7 +26,8 @@ Every branch is on GitHub (`origin`, SeppeHannen/CRAX); state of 2026-12-12.
 | `cost-tail`, `contextual-review`, `contextual-learner`, `experiment/goal_point_learners_500M`, `snellius`, `episode-review` | finished work of October and early November, all contained in `generalization` | nothing left to do; can be deleted. The tag `experiments-2026-10` (the tip of `cost-tail`) keeps the October experiments reproducible |
 
 Not in git: `.venv/`, `models/`, `runs/` (checkpoints, logs, score tables) and
-`../crax-data` (replays, the thesis archive). Results live in W&B.
+`../crax-data` (replays, the thesis archive). Results live in W&B. Reaching
+GitHub, W&B and Snellius from another machine: `access.md`.
 
 ## The question
 
@@ -274,6 +275,7 @@ docs/acl/
   known_defects.md                   faults in code or recorded data that a reader of results must know
   upstream_notes.md                  upstream bugs, and where this fork changes the benchmark (numbered; for Tristan)
   performance_measurement.md         how to profile a run
+  access.md                          GitHub, W&B and Snellius from a new machine, and how to check each
   design/
     generalization_evaluation.md     CURRENT: the question, the learners, the factors, the test sets, the measurement, with reasons
     figures/research_questions/      mock figures of the thesis's research questions, from invented data
