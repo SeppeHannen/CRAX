@@ -46,9 +46,10 @@ experiment's write-up.
   second builds a vision environment without `num_envs`, which the GPU pixel
   wrapper now requires. They fail the same way on the tag
   `experiments-2026-10`, so they do not come from the changes since, and they
-  do not test code the experiments run. Upstream's to fix or delete
-  (`upstream_notes.md`, item 29). A full test run is read as "nothing else
-  fails".
+  do not test code the experiments run. Upstream deleted both on 2026-10-01
+  (`90ef1c1`), after this fork's fork point; they go at the next merge of
+  upstream (`upstream_notes.md`, items 29 and 30). A full test run is read as
+  "nothing else fails".
 
 - **A 128-episode cost mean cannot carry a policy with the gap trap** (found
   2026-10-19). One episode in a hundred costs 150–1000 under the centre lidar;
@@ -61,7 +62,8 @@ experiment's write-up.
   trainer's key chain (24.8, sd 89, one episode of 1014; fresh keys 17.4–18.6).
 
 - **A told policy under `staged` was blind to any context but the current
-  stage's** (found 2026-10-15, fixed 2026-10-16 on `experiment/goal_point_learners_500M`).
+  stage's** (found 2026-10-15, fixed 2026-10-16 on `experiment/goal_point_learners_500M`,
+  which is merged into `generalization`).
   The observation normaliser keeps a running standard deviation per input and
   clips it at 10⁻⁶ (`training/acme/running_statistics.py`, `std_min_value`);
   one context per stage gave the context inputs zero variance, so every other
@@ -74,9 +76,10 @@ experiment's write-up.
   and PLR arms draw a new context every episode and were unaffected. Fix: the
   context part of the observation is scaled by Ω's bounds (`ContextSpace.scale`,
   the function the λ network already used), never by running statistics;
-  `design/contextual_learner.md` §2. The two staged-told arms are to be rerun.
+  `archive/design/contextual_learner.md` §2. The results of the two staged-told
+  arms of that experiment are invalid.
 - **Every context-run evaluation between 2026-10-06 and 2026-10-08 reported
-  about half an episode** (fixed 2026-10-08, uncommitted). The slot
+  about half an episode** (fixed in `242f0a6`, 2026-10-09). The slot
   desynchronisation added on 2026-10-06 gives each slot a random head start on
   its step counter at the first reset; the evaluation environment was built
   through the same stack, so every evaluation episode was cut off after
@@ -93,8 +96,8 @@ experiment's write-up.
   8192 slots reset together every 12.5 rounds. Every `training/*` curve has a
   12.5-round sawtooth (the cost critic's error grows with position in the
   episode), `episodic/*` has 12 points, and the stage switches took effect 12
-  and 11 rounds late. Fixed for context runs (plan item 2b); stock runs still
-  behave this way. Re-run before comparing against PID.
+  and 11 rounds late. Fixed for context runs by a random initial step offset
+  per slot (`training/contexts/wrapper.py`); stock runs still behave this way.
 
 - **Button's Ω has an infeasible region**, and it is not a count cap
   (measured 2026-10-06, 2 m square, 0.5 m orbits, 48 resets each): 12 blocks +
@@ -104,10 +107,11 @@ experiment's write-up.
   constraint is a *weighted* sum (keepout area) depending on `gremlin_travel`
   and `placement_extent` — i.e. a feasibility predicate over the whole ω, not
   a cap on the integer part. `tests/test_suites.py::test_every_key…[safe_button_point]`
-  fails on it (the exact-uniform sampler hits the corner reliably where the old
+  is marked `xfail(strict=True)` for it (the exact-uniform sampler hits the corner reliably where the old
   rounding sampler hit it ~0.7 %). **Do not start a uniform button run**; off
   the path until a second suite is used.
-- `safe_push`: 1000-step episodes with no early termination, so almost no
+- `safe_push`: long episodes (2000 steps by default,
+  `crax/envs/safe_push.py`) with no early termination, so almost no
   training episode completes per round at small budgets and sampled /
   experienced stay at the initial stage. Expected, not a bug.
 - **The stock `MetricsLogger` drops `episodic/*` for some rounds** (found
@@ -118,3 +122,10 @@ experiment's write-up.
   logged at one round, the rest carried into the next). Our
   `training_curriculum/*` metrics are not affected (one callback, host-side
   completion). Tests must not compare the two paths' outputs.
+
+- **The multiplier network starts from the same random weights in every run**
+  (recorded 2026-12-21, not fixed). `NetworkConstraint.seed` defaults to 0
+  (`training/contexts/constraints/network.py`) and the learner builds the
+  constraint without a seed (`training/contexts/learner.py`), so the run's seed
+  does not reach it. Runs with `--constraint network` that differ only in seed
+  share the initial hidden layers of the multiplier network.

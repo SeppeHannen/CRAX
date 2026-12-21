@@ -5,6 +5,11 @@ behaviour. Anything that changes a baseline, a wrapper or a model is added
 here so that it can be raised with him. The numbers are stable: older
 write-ups cite them ("item 25").
 
+"Stock" and "the benchmark's own" mean upstream at this fork's fork point,
+`e0c441c` (2026-09-19). Upstream's `main` has moved since (item 30). Paths
+that start with `archive/` are documents written for earlier designs
+(`docs/archive/`).
+
 1. `get_environment("safe_velocity_*", level=n)` ignored the level since
    upstream `583e7fd` (May 2026): stock level-2/3 velocity results since then
    are level 1. Fixed in `crax/envs/difficulty.py`.
@@ -16,12 +21,12 @@ write-ups cite them ("item 25").
    stock level-1 model at 8192 envs (2.7×), the same for every layout — parked
    collidable hazards cost what active ones do.
 4. Goal's `goal_type` default changed cube → cylinder (the context's
-   `goal_size` needs it).
+   `goal_size` needs it). `SafeGoal` now raises for any other goal type.
 5. Circle level 1 observes 60-d (hazard blocks present, zero-valued); stock
    level 1 observed 28-d. Levels 2–3 were 60-d already.
 6. Stock `training/curriculum.py` warm-starting circle L1 → L2 copies a 28-d
-   policy onto a 60-d observation (`ppo/train.py:815-836` checks only the
-   normaliser) and raises.
+   policy onto a 60-d observation (the restore in
+   `training/agents/ppo/train.py` checks only the normaliser) and raises.
 7. Button's cylinders are `cube` groups under MJX (stock; now visible as
    `active_collidable_cubes`).
 8. Stock `AutoResetWrapper` never re-samples a layout: each slot's layout is
@@ -29,11 +34,15 @@ write-ups cite them ("item 25").
 9. Stock `train_curriculum.py` restarts `train()` per level, which resets λ at
    every switch — the paper's curriculum results include that reset.
 10. The paper says Point control dt 0.008 s; the code has 0.02 × 4 = 0.08 s.
-11. Goal has `goal_count: 2` but the compass observes only goal 1 (a `TODO` in
-    `safe_goal.py`). We run with one goal (Decisions); is two intended?
+    The robot's XML has `timestep="0.002"` (× 4 = the paper's 0.008); the
+    constructor of `SafeGoal` overrides it with 0.02.
+11. Stock goal has `goal_count: 2` but the compass observes only goal 1 (a
+    `TODO` in `safe_goal.py`). This fork sets `goal_count: 1` at every level
+    (`crax/envs/difficulty.py`; `archive/decisions/standing_decisions.md`); is
+    two intended?
 12. The arena walls of goal and push were hazards: in the lidar as
     centre-points, compass candidates, 3 per contact step. Now a fence
-    (Decisions). Changes the observation contents and cost of both suites.
+    (`archive/decisions/standing_decisions.md`). Changes the observation contents and cost of both suites.
 13. Goal's hazard placement never fails: when no candidate fits it nudges and
     clips, so overcrowded layouts (hazards overlapping) are silent. Level 3 is
     at the limit — 4 % of its resets have one overlapping pair (with the union
@@ -75,7 +84,7 @@ write-ups cite them ("item 25").
     the round's copy alone was ~48 GB (2026-10-18). `training/agents/ppo/train.py`.
 21. `--lagrangian_coef_rate` is applied once per round, so the same value
     moves λ eight times as far per environment step at 1024 environments and
-    4 minibatches as at 8192 and 32 (`design/training_round.md`). Should the
+    4 minibatches as at 8192 and 32 (`archive/design/training_round.md`). Should the
     flag be defined per environment step? We matched by hand (rate ⅛) for now.
 22. `checkpoint.load` restored a GPU-trained checkpoint with its saved
     `cuda:0` sharding on a machine without a GPU (Brax 0.12.3 maps the
@@ -88,15 +97,18 @@ write-ups cite them ("item 25").
     the nearest centre per sector: a flat disc and a solid cylinder give the
     same reading, and the episodes that cost 10× the budget are the agent
     pressing into a gap closed by two solids it cannot distinguish from
-    passable ones (`decisions/2026-10-18_vision_set_aside.md` §2). A camera
+    passable ones (`archive/decisions/2026-10-18_vision_set_aside.md` §2). A camera
     did not change the failure (§4). Did he see evaluation-to-evaluation
-    swings of 2–5 goals in his vision training? Task 1b's candidates (kind
-    and extent in the lidar; memory; a contact-duration cost) each change the
-    benchmark and are his call.
+    swings of 2–5 goals in his vision training? The candidates considered then
+    (kind and extent in the lidar; memory; a contact-duration cost) each change
+    the benchmark and are his call.
 25. Built for the cost-tail experiment (2026-10-19), opt-in and off by default,
     so the benchmark's runs are unchanged: `hazard_lidar="surface_by_kind"` on
     goal-point (78-dimensional observation, two arrays by kind, surface
-    closeness over the subtended arc). Every experiment since uses it. Also:
+    closeness over the subtended arc). Every experiment since uses it, by
+    passing `--env_kwargs '{"hazard_lidar": "surface_by_kind"}'`: the
+    constructor's default is still `"centre"`, so an experiment definition that
+    leaves the argument out trains on the lidar of item 24. Also:
     the evaluator logs the median episode cost and the share of episodes over
     1× and 4× the budget whenever the agent hands it a budget (`CostTail`);
     PPO-Lagrange does, the others could. (A memory trace built for the same
@@ -107,13 +119,14 @@ write-ups cite them ("item 25").
     benchmark's physics unchanged (checked on CPU: positions identical bit for
     bit over 100 steps of 256 robots, same steps per second), so stock runs are
     as before. It is the hidden factor of the generalization
-    evaluation. `PipelineEnv.pipeline_step` takes an optional system to step
+    evaluation (`archive/design/generalization_evaluation.md`): no policy
+    observes it. `PipelineEnv.pipeline_step` takes an optional system to step
     for it (`crax/envs/base.py`); without one it steps `self.sys` as before.
 27. The friction coefficients of the goal model have no effect on the point
     robot: it moves on two slide joints and has no vertical freedom, so its
     contact with the floor carries no force (measured 2026-11-11: speed
     unchanged to three decimals from 0.05 to 2 times the friction). The
-    `friction="1 0.01 0.01"` on the robot and the floor is inert. Is that
+    `friction="1 0.01 0.01"` on the robot's geom is inert. Is that
     intended? The constructor's `max_velocity` is stored and never read.
 28. **Goal-point's solver changed from CG to Newton** (2026-11-11,
     `known_defects.md`). At the stock setting, CG with 4 iterations and a
@@ -128,6 +141,27 @@ write-ups cite them ("item 25").
     reports the steps a robot spends outside the fence as the metric
     `outside_arena`. Was CG a leftover from MJX 3.0, which had no Newton?
 29. `tests/test_point_push_goal.py` and `tests/test_pixel_observation.py`
-    fail on `main`'s own code (59 failures and errors): the first instantiates
-    the abstract `SafePush`, the second calls `envs.create(vision=True)`
-    without `num_envs`. Stale since the refactors; fix or delete?
+    fail on the code of the fork point (59 failures and errors): the first
+    instantiates the abstract `SafePush`, the second calls
+    `envs.get_environment(vision=True)` without `num_envs`. Upstream deleted
+    both on 2026-10-01 (`90ef1c1`); here they fail until the next merge.
+30. **This fork is behind upstream** (checked 2026-12-21 against `upstream/main`
+    as last fetched, tip `7c12acd` of 2026-10-10): 44 commits since the fork
+    point `e0c441c`. One of them changes the cost of goal-point: upstream
+    `51bb031` (2026-10-01) gives `pipeline_step` an `accumulate_contacts`
+    argument and goal-point passes it, so a touch of a solid hazard at any of
+    the four physics substeps of a step counts. This fork reads the contacts
+    after the last substep only (`crax/envs/hazards.py`,
+    `compute_hazard_costs`). The difference in cost was not measured. A merge
+    will conflict with item 26: the third parameter of `pipeline_step` is
+    `sys` here and `accumulate_contacts` upstream.
+31. Read from the code on 2026-12-21, not measured. (a) The union model of item
+    3 places hazard kinds in the order of their first appearance over the
+    levels: flat cylinders, solid cylinders, flat cubes, solid cubes
+    (`crax/envs/hazard_union.py`). Stock level 3 lists the cubes first, and
+    placement is sequential, so the layout for a given seed differs from stock.
+    (b) `SafeGoal` refuses two hazard specs of the same type and collidability
+    (`crax/envs/hazards.py`, `validate_active_counts`). (c) When no try finds
+    a free spot for a respawning goal, it is placed at the first object's
+    position, which is the robot's (`crax/envs/env_utils.py`,
+    `crax/envs/safe_goal.py`; stock code). Nothing reports it.
