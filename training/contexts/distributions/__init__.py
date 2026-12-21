@@ -9,7 +9,7 @@ Non-adaptive:
 Adaptive:
 * :class:`PrioritizedLevelReplay` — PLR (Jiang et al. 2021) in its unbounded-level form:
   a buffer of contexts scored by L1 value loss, replayed by rank and staleness
-  (``docs/acl/design/prioritized_level_replay.md``).
+  (``docs/archive/design/prioritized_level_replay.md``).
 """
 
 from training.contexts.distributions.assigned import AssignedContexts, AssignedParameters

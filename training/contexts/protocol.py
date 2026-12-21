@@ -1,7 +1,7 @@
 """Evaluation protocols: which contexts a run trains on, which are held out to
 test it on, and the cells a trained policy is scored on afterwards.
 
-The words are Kirk et al.'s (2023, §4.2; ``docs/acl/literature/``): an
+The words are Kirk et al.'s (2023, §4.2; ``docs/archive/literature/``): an
 evaluation protocol is the training and the testing context sets. Here it is
 three things over one region of Ω, the protocol's **contexts**:
 
@@ -15,7 +15,7 @@ Training and the held-out regions are a partition of the contexts, and every
 cell lies in exactly one of them; both are checked when a protocol is built.
 Which regions a suite has is the registry's (``registry.py``); what a run does
 with a protocol is ``setup.py``'s. The design is
-``docs/acl/design/generalization_evaluation.md``.
+``docs/archive/design/generalization_evaluation.md``.
 """
 from __future__ import annotations
 

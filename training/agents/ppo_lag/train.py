@@ -26,7 +26,7 @@ TrainingState = ppo_train.TrainingState
 
 
 def learner_view_function(lagrange_constraint: LagrangeConstraint) -> LearnerViewFunction:
-    """The episode records' view of an evaluation episode (docs/acl/design/episode_review.md §2):
+    """The episode records' view of an evaluation episode (docs/archive/design/episode_review.md §2):
     the critics' values and the λ in force at each recorded transition, by the constraint's
     lookup. One definition for the trainer and for a replay from a checkpoint (training/replay.py)."""
 

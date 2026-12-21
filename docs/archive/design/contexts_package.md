@@ -4,7 +4,7 @@ Status (2026-09-20, after review): package implemented, **wired into the
 trainer and the CLI**, CPU-tested end to end (17 tests) and smoke-tested on the
 GPU (`safe_velocity_ant`, `staged:1,2,3`, 8192 envs, 10 rounds — W&B group
 `smoke`). The first experiment can be launched; see
-`docs/acl/experiments/2026-09-20_uniform_vs_staged_velocity_ant.md`.
+`docs/archive/experiments/2026-09-20_uniform_vs_staged_velocity_ant.md`.
 
 ## What exists
 

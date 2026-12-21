@@ -109,7 +109,7 @@ class Evaluator:
       recording: if given, the unroll of the first `recording.num_episodes`
         environments is kept whole, with the `state.info` fields it names
         recorded per step, and returned by `run_recorded_evaluation`
-        (docs/acl/design/episode_review.md). The scene the renderer needs is
+        (docs/archive/design/episode_review.md). The scene the renderer needs is
         written into the state by `SceneWrapper`, so it can be one of them.
       cost_tail: if given, each evaluation also reports the shape of its
         episode-cost distribution (`eval/episode_cost_median`,

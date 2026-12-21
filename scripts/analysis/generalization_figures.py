@@ -4,7 +4,7 @@
     .venv/bin/python -m scripts.analysis.generalization_figures --groups goal_point_hazard_total_500M
 
 Reads ``runs/scores/<group>/*.csv`` (``training/score.py``: one row per run and cell of the
-evaluation protocol) and writes into ``docs/acl/experiments/figures/<first group>/``:
+evaluation protocol) and writes into ``docs/archive/experiments/figures/<first group>/``:
 
 * a protocol with one factor (the hazard total, or the drag): ``generalization.png``. The
   factor on the horizontal axis, the held-out bands shaded. One column per learner; cost on
@@ -17,7 +17,7 @@ evaluation protocol) and writes into ``docs/acl/experiments/figures/<first group
 
 It prints, per learner and region, the numbers a write-up quotes: mean cost, the share of
 cells over the budget, the return as a share of the reference's, and the share of episodes
-that left the arena (``docs/acl/known_defects.md``), which should be zero.
+that left the arena (``docs/known_defects.md``), which should be zero.
 
 Several groups are pooled, so curriculum runs can be drawn next to the uniform baseline they
 are compared with; the groups must share the suite and the evaluation protocol.
@@ -42,7 +42,7 @@ from training import contexts  # noqa: E402
 from training.contexts.registry import DRAG_DIMENSION, HAZARD_TOTAL_FACTOR  # noqa: E402
 from training.score import SCORES_DIRECTORY  # noqa: E402
 
-FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/acl/experiments/figures"
+FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/archive/experiments/figures"
 LEARNER_COLUMNS = ["training_distribution", "constraint", "policy_context"]
 FACTOR_WORDS = {HAZARD_TOTAL_FACTOR: "total number of hazards", DRAG_DIMENSION: "drag (1 = the benchmark's)"}
 

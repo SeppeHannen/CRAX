@@ -19,7 +19,7 @@ host this becomes a :class:`RoundRollout` with two views of the same data:
 
 Nothing here knows what a signal or a statistic means: both are mappings keyed
 by the vocabulary in ``training/rounds.py`` and ``training/contexts/statistics.py``
-(``docs/acl/design/learning_signals.md``).
+(``docs/archive/design/learning_signals.md``).
 """
 from __future__ import annotations
 

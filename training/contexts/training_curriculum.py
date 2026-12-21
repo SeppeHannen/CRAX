@@ -2,7 +2,7 @@
 in one round — as *intended*, *sampled* and *experienced* — and what the
 learner's value error looked like across Ω.
 
-``docs/acl/design/intended_vs_realised_curriculum.md`` distinguishes three
+``docs/archive/design/intended_vs_realised_curriculum.md`` distinguishes three
 distributions over contexts for a round and asks for all of them side by side:
 
 * **intended** — q_k, the distribution in force during the round, shown by

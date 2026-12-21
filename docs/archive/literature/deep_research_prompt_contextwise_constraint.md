@@ -1,7 +1,7 @@
 # Deep-research prompt: prior art for a contextwise constraint in constrained RL
 
 Status: draft 2026-11-04. Paste everything below the rule into ChatGPT Deep
-Research. The output comes back into `docs/acl/literature/runs/<tool>/`.
+Research. The output comes back into `docs/archive/literature/runs/<tool>/`.
 
 ---
 

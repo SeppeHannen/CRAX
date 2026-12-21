@@ -253,7 +253,7 @@ The agent owns this because only it knows its objective and where it keeps
 $\lambda$: `ppo_lag/train.py` and `ppo_pid/train.py` each hand the base trainer
 a `LearningSignalsFunction` (what it *produces*, and how) next to their
 `loss_fn`; the trainer checks the hook's required signals against it before
-compiling (`docs/acl/design/learning_signals.md`). Both call
+compiling (`docs/archive/design/learning_signals.md`). Both call
 `ppo_lag/losses.py: compute_learning_signals`.
 It calls the same `compute_gae` with the same $\gamma$, $\lambda$ and reward
 scaling as the loss, under the round's pre-update parameters and the *updated*
@@ -284,7 +284,7 @@ episode that ended, with its whole-episode value loss under each objective —
 the empirical q and PLR's score read from here). PLR declares the one statistic
 it needs, `EpisodeStatistic(score, MeanAbsolute())`, and reads it back under
 that key; the tracker computes whatever statistics it is asked for and knows
-nothing about PLR (`docs/acl/design/learning_signals.md`). The protocol has no log-density method: PLR's $q$ is a mixture of point
+nothing about PLR (`docs/archive/design/learning_signals.md`). The protocol has no log-density method: PLR's $q$ is a mixture of point
 masses and a density, which has none to report. The intended distribution is
 shown by sampling it (below).
 

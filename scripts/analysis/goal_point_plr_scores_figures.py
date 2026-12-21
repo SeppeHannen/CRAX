@@ -1,4 +1,4 @@
-"""The three figures of docs/acl/experiments/2026-10-11_goal_point_plr_scores_500M.md.
+"""The three figures of docs/archive/experiments/2026-10-11_goal_point_plr_scores_500M.md.
 
     .venv/bin/python scripts/analysis/pull_group_history.py goal_point_plr_scores_500M /tmp/plr_scores
     .venv/bin/python scripts/analysis/goal_point_plr_scores_figures.py /tmp/plr_scores
@@ -30,7 +30,7 @@ ARMS: Tuple[Tuple[str, str, str], ...] = (
     ("plrlagrangian", "PLR Lagrangian", "#ff7f0e"),
 )
 PLR_ARMS = tuple(arm for arm in ARMS if arm[0].startswith("plr"))
-FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/acl/experiments/figures/2026-10-11_goal_point_plr_scores_500M"
+FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/archive/experiments/figures/2026-10-11_goal_point_plr_scores_500M"
 Frames = Dict[str, pd.DataFrame]
 
 

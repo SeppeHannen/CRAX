@@ -9,7 +9,7 @@ batch of contexts is always one ``[num_envs, D]`` float array and can live in
 Only *values* live here. Anything that would change an array shape or the
 MuJoCo model (number of hazards, object types) is not a dimension of Ω in this
 sense; such suites are parameterised through a fixed-size mask (see
-``docs/acl/design/per_slot_constraints.md``).
+``docs/archive/design/per_slot_constraints.md``).
 
 Ω is a box, optionally cut by one constraint: bounds on the **sum of the integer
 dimensions**. A hazard suite's integer dimensions are per-kind active counts,
@@ -53,7 +53,7 @@ class Dimension:
     ``hidden`` marks a coordinate a deployed robot could not know (a property of the
     physics, not of the task it was given). No policy is told a hidden coordinate,
     whatever the learner; the critics and the Lagrange function exist only in training
-    and read it (``docs/acl/design/generalization_evaluation.md``).
+    and read it (``docs/archive/design/generalization_evaluation.md``).
     """
 
     name: str

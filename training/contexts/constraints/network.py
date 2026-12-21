@@ -3,7 +3,7 @@ each round by PPO-Lagrange's integrator.
 
 A scalar λ is updated from the mean cost of whatever the curriculum sampled
 this round, so it settles where the policy is on budget for the training
-distribution and nowhere else (``docs/acl/design/contextual_learner.md``). Here the
+distribution and nowhere else (``docs/archive/design/contextual_learner.md``). Here the
 constraint ``C(π, ω) ≤ d`` is held for every ω through a multiplier that is a
 function of the context: a small network ``f_ψ`` over the context, normalised to
 Ω's box, through a positive map. The policy loss weights each transition by the
@@ -24,7 +24,7 @@ moves by its own transitions' step, and the network's smoothness spreads the
 movement to contexts near them. A context the curriculum has not sampled
 therefore has a multiplier before its first episode, shaped by its neighbours,
 so a stage switch does not start from zero
-(``docs/acl/design/contextual_learner.md`` §1).
+(``docs/archive/design/contextual_learner.md`` §1).
 
 Why not gradient ascent on the dual objective directly: its step size is in
 units of the hidden weights, not of λ, and at the integrator's rate the

@@ -131,7 +131,7 @@ noisy totals 17–20 are for the blind learners:
 `figures/goal_point_hazard_total_500M/evaluation_cost.png`; return:
 `evaluation_return.png`.
 
-## What this says about the hypotheses of `thesis.md`
+## What this says about the hypotheses of `working_paper_2026-11-12.md`
 
 | | Reading at seed 0 |
 |---|---|
@@ -157,7 +157,7 @@ noisy totals 17–20 are for the blind learners:
    achievable". For the per-context learners this does not apply: each context
    has its own budget.
 5. **`scalar told` can go.** It equals `scalar blind`; dropping it saves two of
-   eight runs per seed (`thesis.md` already proposes this).
+   eight runs per seed (`working_paper_2026-11-12.md` already proposes this).
 6. **Interpolation stays as a free check, not as a result.** The test that
    separates the learners is extrapolation.
 7. **H2 needs a longer run or a faster multiplier** before it can be called

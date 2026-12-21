@@ -2,7 +2,7 @@
 
 The walls keep the robot in the arena and nothing else. They are not hazards:
 they appear in no lidar, are no compass target, incur no cost and take part in
-no placement (docs/acl/decisions/standing_decisions.md, 2026-10-06). The stock benchmark
+no placement (docs/archive/decisions/standing_decisions.md, 2026-10-06). The stock benchmark
 built them through the hazard pipeline, which gave them all four of those roles.
 """
 from __future__ import annotations

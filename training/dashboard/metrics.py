@@ -1,7 +1,7 @@
 """Which metrics a CRAX run logs to Weights & Biases, and what each one means.
 
 This is the single source of truth behind the dashboard
-(``docs/acl/design/dashboard.md`` §7): every scalar and histogram a trainer
+(``docs/archive/design/dashboard.md`` §7): every scalar and histogram a trainer
 reports passes through :func:`select_for_logging` before it reaches W&B, and the
 saved view (:mod:`training.dashboard.view`) is built from the same registry.
 

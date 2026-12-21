@@ -5,7 +5,7 @@ from typing import List, Dict, Optional, Sequence, Type, Tuple
 
 import jax.numpy as jp
 
-# Where an inactive hazard sits (docs/acl/design/hazard_activation.md): outside every
+# Where an inactive hazard sits (docs/archive/design/hazard_activation.md): outside every
 # lidar range, proximity radius and contact, inside float32 precision.
 PARKING_XY = (1000.0, 1000.0)
 
@@ -338,7 +338,7 @@ class HazardGroup:
     """One ``add_hazards`` call: hazards of one kind, contiguous in ``HazardManager.hazards``.
 
     A group is the unit whose *count* a context can vary: activating ``n`` of a
-    group means its first ``n`` hazards (``docs/acl/design/hazard_activation.md``).
+    group means its first ``n`` hazards (``docs/archive/design/hazard_activation.md``).
     """
 
     hazard_type: str

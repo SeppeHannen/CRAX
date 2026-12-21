@@ -276,7 +276,7 @@ def train(
         round_hook: Optional[rounds.RoundHook] = None,
         learning_signals_fn: Optional[rounds.LearningSignalsFunction] = None,
         evaluation_wrap_env_fns: Optional[Mapping[str, Callable[[Any], Any]]] = None,
-        # episode review (docs/acl/design/episode_review.md)
+        # episode review (docs/archive/design/episode_review.md)
         learner_view_fn: Optional[LearnerViewFunction] = None,
         episode_recorder: Optional[EpisodeRecorder] = None,
         # the shape of each evaluation's episode-cost distribution (training/evaluation/cost_tail.py)
@@ -378,7 +378,7 @@ def train(
         under the parameters SGD starts from. Required with `round_hook`, whose
         `required_signals` must be a subset of `produces`; checked here, before
         anything compiles. Only the agent knows its objectives and where its
-        multiplier lives (docs/acl/design/learning_signals.md).
+        multiplier lives (docs/archive/design/learning_signals.md).
       evaluation_wrap_env_fns: optional `name -> wrap_env_fn`. One evaluator per
         entry, all on the same eval environment, reported under
         `evaluation/<name>/...`. Default: one evaluator using `wrap_env_fn`,
@@ -391,7 +391,7 @@ def train(
       episode_recorder: if given, every evaluator keeps the first
         `episode_recorder.num_episodes` of its episodes whole and the recorder
         writes them, with the learner's view of every step, as episode records
-        (docs/acl/design/episode_review.md). Supplied by the entry point from
+        (docs/archive/design/episode_review.md). Supplied by the entry point from
         `--record_episodes`, like `round_hook`; refused before anything compiles
         when the agent has no `learner_view_fn`.
       cost_tail: if given, every evaluator also reports the median episode cost

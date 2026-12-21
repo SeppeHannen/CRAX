@@ -10,7 +10,7 @@ context's multiplier should go,
 and the function is fitted to those targets. ``network.py`` fits a small MLP by
 gradient steps; ``additive.py`` fits a monotone additive model by a convex
 solve. Both report the same metrics so that the two forms compare on one panel
-(``docs/acl/design/contextual_learner.md`` §1).
+(``docs/archive/design/contextual_learner.md`` §1).
 """
 from __future__ import annotations
 

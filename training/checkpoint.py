@@ -173,7 +173,7 @@ def save_learner_state(path: Union[str, epath.Path], step: int, learner_state: A
     The policy tuple (normaliser, policy, value[, encoder]) is what acting needs and what
     every existing reader unpacks positionally. A constrained agent also holds a cost
     critic and its constraint's multipliers; a replay that wants the learner's view of an
-    episode (``docs/acl/design/episode_review.md``) needs them too. They go into
+    episode (``docs/archive/design/episode_review.md``) needs them too. They go into
     ``<step>/learner`` as their own tree, so the policy tuple keeps its shape and
     :func:`load` keeps its meaning. ``learner_state`` is the agent's own structure
     (PPO-Lagrange: ``{'cost_value': params, 'aux_state': multipliers}``); the reader

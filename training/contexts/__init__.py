@@ -18,7 +18,7 @@ Vocabulary (matches the thesis):
 The :class:`ContextualAutoResetWrapper` gives every parallel slot its own
 context and a *fresh* episode (new context, new layout) whenever it terminates.
 
-See ``docs/acl/design/`` for the constraints this design follows.
+See ``docs/archive/design/`` for the constraints this design follows.
 """
 
 from training.contexts.distribution import ContextDistribution, DistributionParameters

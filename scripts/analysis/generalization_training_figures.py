@@ -6,7 +6,7 @@
 protocol. This script draws how each run got there, which says how much one final checkpoint
 can be trusted. It reads every finished run of the group from W&B (a run that crashed or is
 still training is named and left out) and writes into
-``docs/acl/experiments/figures/<group>/``:
+``docs/archive/experiments/figures/<group>/``:
 
 * ``evaluation_cost.png`` and ``evaluation_return.png``: the evaluations a run logs while it
   trains (``evaluation/<region>/*``, one mean over a whole region). One column per learner,
@@ -20,7 +20,7 @@ It prints the end state per run, on every region and on the deployment task: the
 last evaluations of the mean cost, the median cost, the standard deviation of an episode's
 cost, the share of episodes over the budget and the return; the lowest, highest and final of
 those mean costs, which say how far one evaluation lies from the end state; and the share of
-episodes that left the arena, which should be zero (``docs/acl/known_defects.md``).
+episodes that left the arena, which should be zero (``docs/known_defects.md``).
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The figures of docs/acl/experiments/2026-10-15_goal_point_learners_500M.md.
+"""The figures of docs/archive/experiments/2026-10-15_goal_point_learners_500M.md.
 
     .venv/bin/python scripts/analysis/pull_group_history.py goal_point_learners_500M /tmp/learners
     .venv/bin/python -m scripts.analysis.goal_point_learners_figures /tmp/learners
@@ -24,7 +24,7 @@ import matplotlib.pyplot as plt  # noqa: E402  (backend must be set first)
 
 from scripts.analysis.goal_point_500M_figures import BUDGET, DIMENSION_WORDS, moving_mean, series  # noqa: E402
 
-FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/acl/experiments/figures/2026-10-15_goal_point_learners_500M"
+FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/archive/experiments/figures/2026-10-15_goal_point_learners_500M"
 LAST_EVALUATIONS = 5  # the end state is the mean of the last five evaluations (400-510 M)
 MOTIONLESS_RETURN = 5.0  # below this many goals per episode on level 3 the policy is, in effect, standing still
 

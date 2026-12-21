@@ -54,7 +54,7 @@ closeness of its *surface*, ``(max_dist − max(d − r, 0)) / max_dist`` with `
 footprint radius (the keepout radius placement uses), and it fills every sector within the
 angle it subtends, ``asin(r / d)``, fading over one sector beyond. What a range sensor would
 return, per kind: two solid surfaces 0.1 m away on either side read as a closed gap.
-Adopted for the cost-tail experiment (``docs/acl/experiments/2026-10-19_goal_point_cost_tail_500M.md``); changes the observation from 62 to 78 entries.
+Adopted for the cost-tail experiment (``docs/archive/experiments/2026-10-19_goal_point_cost_tail_500M.md``); changes the observation from 62 to 78 entries.
 """
 HAZARD_LIDARS: Tuple[str, ...] = get_args(HazardLidar)
 
@@ -154,7 +154,7 @@ class SafeGoal(PipelineEnv, ABC):
             # Hazard settings - list of specs: {type, count, size, height, collidable, density}
             hazard_specs: Optional[List[Dict]] = None,
             # How many hazards of each spec are active by default, in spec order;
-            # None = all of them. The rest are parked (docs/acl/design/hazard_activation.md).
+            # None = all of them. The rest are parked (docs/archive/design/hazard_activation.md).
             active_hazard_counts: Optional[Sequence[int]] = None,
             # Debug
             debug: bool = False,
@@ -254,7 +254,7 @@ class SafeGoal(PipelineEnv, ABC):
             # a wall or a solid hazard and kicks it at tens of metres per second, through the fence in 5 % of
             # episodes of blind thrust; Newton does converge (0 of 4096 left, 13 % fewer steps per second on
             # a GPU). MJX's documentation recommends Newton on GPU, and the benchmark's locomotion suites
-            # already use it. docs/acl/known_defects.md, 2026-11-11.
+            # already use it. docs/known_defects.md, 2026-11-11.
             mj_model.opt.solver = mujoco.mjtSolver.mjSOL_NEWTON
             mj_model.opt.timestep = timestep
             mj_model.opt.iterations = 4
@@ -282,7 +282,7 @@ class SafeGoal(PipelineEnv, ABC):
         # The context's drag multiplies the damping of the agent's slide joints: the only force that
         # brakes it. (The floor's friction coefficients brake nothing: an agent on slide joints has no
         # vertical degree of freedom, so its contact with the floor carries no normal force. Measured
-        # 2026-11-11, docs/acl/design/generalization_evaluation.md.) The yaw hinge is left alone: its
+        # 2026-11-11, docs/archive/design/generalization_evaluation.md.) The yaw hinge is left alone: its
         # velocity servo becomes unstable when its damping drops.
         slide_joints = np.flatnonzero(mj_model.jnt_type == mujoco.mjtJoint.mjJNT_SLIDE)
         if slide_joints.size == 0:
@@ -382,7 +382,7 @@ class SafeGoal(PipelineEnv, ABC):
         self._max_placement_attempts = max_placement_attempts
         self._max_layout_attempts = max_layout_attempts
 
-        # The context (crax/envs/context.py, docs/acl/design/hazard_activation.md): how many
+        # The context (crax/envs/context.py, docs/archive/design/hazard_activation.md): how many
         # hazards of each variable group are active this episode, and the goal's radius.
         # The constructor's specs are the default context: every hazard active, this goal_size.
         if goal_type != 'cylinder':
@@ -1120,7 +1120,7 @@ class SafeGoal(PipelineEnv, ABC):
                      dist_goal: jp.ndarray, last_dist_goal: jp.ndarray, ctrl_cost: jp.ndarray) -> Dict:
         """Get metrics dictionary."""
         agent_pos = data.xpos[self._agent_body]
-        # Under the stock solver a robot could be thrown through the fence (docs/acl/known_defects.md).
+        # Under the stock solver a robot could be thrown through the fence (docs/known_defects.md).
         # Outside there is no goal and no hazard, so such an episode reads as cheap; this metric,
         # summed over the episode, says how many steps it spent there. It should be 0.
         west, south, east, north = self._fence

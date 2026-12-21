@@ -7,7 +7,7 @@ some tools interleave into CSV fields (``\\[12\\]``) are stripped; nothing else
 is edited.
 
 Usage:
-    .venv/bin/python docs/acl/literature/split_run.py claude-deep-research.md runs/claude
+    .venv/bin/python docs/archive/literature/split_run.py claude-deep-research.md runs/claude
 """
 
 from __future__ import annotations

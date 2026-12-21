@@ -1,7 +1,7 @@
 # Archive: documents that are no longer current
 
 Nothing in this folder describes the current plan. Do not read it to find out
-what to do; start from `docs/acl/README.md`. It is kept so that older
+what to do; start from `docs/archive/task_board_2026-12-12.md`. It is kept so that older
 experiment write-ups, which cite these documents, still have something to
 point to, and so that the reasoning behind earlier decisions is not lost.
 

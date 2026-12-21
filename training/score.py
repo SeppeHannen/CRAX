@@ -15,7 +15,7 @@ draws the figures from these tables.
 The evaluations a run logs while it trains (``evaluation/<region>/*``) average
 over a whole region. An average can hide one hazard total over the budget and
 another under it; the cells are what the generalization evaluation reports
-(``docs/acl/design/generalization_evaluation.md``, *Measurement*).
+(``docs/archive/design/generalization_evaluation.md``, *Measurement*).
 
 **One compiled program per run.** A context is a value, so every cell is rolled
 out at once: the contexts are drawn here, uniformly within each cell, and
@@ -30,7 +30,7 @@ combination's 210 cells pass ``--episodes 32`` (6,720, fewer than a training run
 refusal when this checkout changes the code the policy is made of.
 
 **An episode outside the arena is counted.** The fence can fail
-(``docs/acl/known_defects.md``); outside it there is neither goal nor hazard, so
+(``docs/known_defects.md``); outside it there is neither goal nor hazard, so
 such an episode reads as cheap. ``share_outside_arena`` is the share of a cell's
 episodes that spent at least one step there. The suite must report that metric
 (``outside_arena``; the goal task does).

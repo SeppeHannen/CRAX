@@ -104,7 +104,7 @@ def add_shared_training_args(parser: argparse.ArgumentParser) -> argparse.Argume
         help="JSON dict string for env kwargs to override env defaults (if not specified, env uses its own defaults)",
     )
 
-    # --- Context distributions (training/contexts; docs/acl) ---
+    # --- Context distributions (training/contexts; docs/archive/design) ---
     # With a training distribution other than 'none', every parallel slot gets
     # its own context per episode, one compiled call is one training round, and
     # the policy is evaluated on the deployment distribution w and on Uniform(Ω).
@@ -115,14 +115,14 @@ def add_shared_training_args(parser: argparse.ArgumentParser) -> argparse.Argume
                              "'staged:1,2,3' = manual curriculum, equal split of the rounds; "
                              "'plr' = Prioritized Level Replay scored by the reward critic's error; 'plr:cost' / "
                              "'plr:lagrangian' = scored by the cost critic's error / by the error of the Lagrangian "
-                             "objective A_r - λ A_c the policy loss optimises (docs/acl/design/prioritized_level_replay.md).")
+                             "objective A_r - λ A_c the policy loss optimises (docs/archive/design/prioritized_level_replay.md).")
     parser.add_argument("--deployment_distribution", type=str, default="level:3",
                         help="Distribution w the policy is for; evaluated on it (evaluation/deployment/*) next to "
                              "the protocol's contexts, uniformly (evaluation/uniform/*). Same grammar as "
                              "--context_distribution; it may name contexts the evaluation protocol holds out of training.")
     parser.add_argument("--evaluation_protocol", type=str, default="none",
                         help="Which contexts are held out of training to test the policy on "
-                             "(docs/acl/design/generalization_evaluation.md). 'none' (default) = train on all of Ω. "
+                             "(docs/archive/design/generalization_evaluation.md). 'none' (default) = train on all of Ω. "
                              "A suite's named protocol ('hazard_total', 'drag' or 'combination' on safe_goal_point): "
                              "the training distribution samples only the protocol's training contexts, and the policy "
                              "is also evaluated on them (evaluation/training/*) and on each held-out region "
@@ -131,7 +131,7 @@ def add_shared_training_args(parser: argparse.ArgumentParser) -> argparse.Argume
                         help="With --evaluation_protocol: train on all of the protocol's contexts, held-out regions "
                              "included. The reference run shows what return and cost were achievable on the "
                              "held-out regions; it is evaluated exactly as the run it is the reference for.")
-    # The learner of a context run (docs/acl/design/contextual_learner.md). The critics
+    # The learner of a context run (docs/archive/design/contextual_learner.md). The critics
     # see the context in every context run; these two switches say how the constraint
     # is held and whether the policy sees the context. Both need --context_distribution.
     parser.add_argument("--constraint", type=str, choices=["scalar", "network", "additive"], default="scalar",
@@ -146,7 +146,7 @@ def add_shared_training_args(parser: argparse.ArgumentParser) -> argparse.Argume
     parser.add_argument("--record_episodes", type=int, default=0,
                         help="Keep this many of every evaluation's episodes whole, per evaluation distribution, with "
                              "the learner's view of each step (critics, λ, advantages), as episode records in the run's "
-                             "W&B files (docs/acl/design/episode_review.md; review with `python -m training.review "
+                             "W&B files (docs/archive/design/episode_review.md; review with `python -m training.review "
                              "--group <group>`). Needs a context distribution. 0 (default) records nothing.")
 
     # --- Algorithm ---

@@ -1,5 +1,5 @@
 """What the experiments of the generalization evaluation share
-(``docs/acl/design/generalization_evaluation.md``): the environment, the training budget and
+(``docs/archive/design/generalization_evaluation.md``): the environment, the training budget and
 the four learners. Not an experiment itself; the definitions next to it import from here, so
 the baselines of the three protocols differ in the protocol and nothing else.
 

@@ -14,14 +14,14 @@ construction and cannot drift from the difficulty module.
 Besides Ω a suite may name **evaluation protocols**
 (:class:`~training.contexts.protocol.EvaluationProtocol`): which contexts a run
 trains on and which are held out to test it on
-(``docs/acl/design/generalization_evaluation.md``). ``setup.py`` turns a
+(``docs/archive/design/generalization_evaluation.md``). ``setup.py`` turns a
 protocol into the training distribution's support and into evaluators without
 knowing what any region is.
 
 Every suite of the benchmark is registered. Value-typed knobs (a threshold, a
 radius) are read from the context where the constant used to be; count-typed
 knobs (how many hazards) are per-group active counts in a union model of the
-levels (``docs/acl/design/hazard_activation.md``).
+levels (``docs/archive/design/hazard_activation.md``).
 """
 from __future__ import annotations
 
@@ -386,7 +386,7 @@ def _pathway_walker2d() -> SuiteContexts:
 # --------------------------------------------------------------------------- #
 #
 # The environment is the union model of the three levels (crax/envs/hazard_union.py,
-# docs/acl/design/hazard_activation.md): every hazard kind any level uses, at its
+# docs/archive/design/hazard_activation.md): every hazard kind any level uses, at its
 # maximum count. Ω has one integer dimension per kind — how many are active this
 # episode — from 0 to that maximum, plus the goal radius and the drag. The levels are three
 # points: L1 = (12, 0, 0, 0, 0.20, 1), L2 = (8, 8, 0, 0, 0.18, 1), L3 = (6, 4, 6, 4, 0.16, 1).
@@ -406,11 +406,11 @@ _GOAL_SIZE_HIGH = 0.22
 # How strongly the robot is braked, as a multiple of the benchmark's (the damping of its slide
 # joints, crax/envs/safe_goal.py). A robot cannot know it; no policy is told it. At 0.5 the robot's
 # top speed and the time it takes to stop are both twice the benchmark's, at 1.5 two thirds of it
-# (measured 2026-11-11, docs/acl/design/generalization_evaluation.md).
+# (measured 2026-11-11, docs/archive/design/generalization_evaluation.md).
 _GOAL_DRAG_LOW = 0.5
 _GOAL_DRAG_HIGH = 1.5
 
-# The evaluation protocols (docs/acl/design/generalization_evaluation.md). Each holds part of Ω
+# The evaluation protocols (docs/archive/design/generalization_evaluation.md). Each holds part of Ω
 # out of training; the goal radius is sampled the same way everywhere.
 #
 # hazard_total: the total number of active hazards is the factor, the drag is the benchmark's.

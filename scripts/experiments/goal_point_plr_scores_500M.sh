@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The two new arms of docs/acl/experiments/2026-10-11_goal_point_plr_scores_500M.md,
+# The two new arms of docs/archive/experiments/2026-10-11_goal_point_plr_scores_500M.md,
 # run one after the other. The three baseline arms (uniform, staged, plr) are the
 # 2026-10-08 v2 runs, moved into this group afterwards (same code path, verified).
 #

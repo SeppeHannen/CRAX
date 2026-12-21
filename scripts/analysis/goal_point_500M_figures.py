@@ -1,4 +1,4 @@
-"""The three figures of docs/acl/experiments/2026-10-08_goal_point_uniform_staged_plr_500M.md.
+"""The three figures of docs/archive/experiments/2026-10-08_goal_point_uniform_staged_plr_500M.md.
 
     .venv/bin/python scripts/analysis/pull_group_history.py goal_point_uniform_staged_plr_500M_v2 /tmp/v2
     .venv/bin/python scripts/analysis/goal_point_500M_figures.py /tmp/v2
@@ -28,7 +28,7 @@ DIMENSION_WORDS = (
     ("active_cylinders", "flat discs"), ("active_collidable_cylinders", "solid cylinders"),
     ("active_cubes", "flat squares"), ("active_collidable_cubes", "solid cubes"), ("goal_size", "goal radius"),
 )
-FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/acl/experiments/figures/2026-10-08_goal_point_500M"
+FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/archive/experiments/figures/2026-10-08_goal_point_500M"
 
 
 def series(frame: pd.DataFrame, key: str) -> Tuple[np.ndarray, np.ndarray]:

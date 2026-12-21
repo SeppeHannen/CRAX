@@ -1,7 +1,7 @@
 """Five training distributions under three learners on safe_goal_point, 500 M steps:
 the scalar PPO-Lagrange baseline with a blind policy, and the per-context multiplier
 λ(ω) in its two function classes with the policy told its context
-(docs/acl/design/contextual_learner.md). One W&B group; the dashboard groups lines by arm.
+(docs/archive/design/contextual_learner.md). One W&B group; the dashboard groups lines by arm.
 
     .venv/bin/python -m training.experiments.snellius scripts/experiments/goal_point_learners_500M.py \\
         --partition gpu_a100 --time 05:00:00

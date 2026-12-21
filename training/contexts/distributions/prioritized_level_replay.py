@@ -2,7 +2,7 @@
 continuous context space Ω.
 
 The design, and every departure from the paper, is in
-``docs/acl/design/prioritized_level_replay.md``. In one paragraph: a buffer of
+``docs/archive/design/prioritized_level_replay.md``. In one paragraph: a buffer of
 ``buffer_size`` contexts, each an exact point of Ω that was once drawn from
 Uniform(Ω), carries a *score* (the mean |advantage| of the chosen signal —
 reward, cost or Lagrangian advantage — over the last complete episode run in

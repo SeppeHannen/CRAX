@@ -1,5 +1,5 @@
 """Recording the evaluation episodes a run already simulates, with the learner's
-view of every step (``docs/acl/design/episode_review.md``).
+view of every step (``docs/archive/design/episode_review.md``).
 
 * :mod:`scene` — the simulator fields that reconstruct a frame, written into the
   state by :class:`SceneWrapper` so the trainer records them like any other field.

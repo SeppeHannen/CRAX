@@ -45,7 +45,7 @@ continues with its last slope — an unseen harder context gets at least the
 hardest seen λ, which is what monotonicity guarantees.
 
 What the structure buys and what it cannot do is in
-``docs/acl/design/contextual_learner.md`` §1. In one line: a per-factor
+``docs/archive/design/contextual_learner.md`` §1. In one line: a per-factor
 difficulty learnt at any value of the other factors transfers to all of Ω, so
 an unseen context has a multiplier determined by its neighbours, not by a seed;
 and if the assumptions are false the fit error against the targets' spread says

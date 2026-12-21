@@ -10,7 +10,7 @@ training on ``safe_velocity_ant`` on CPU with each distribution and check that
 * the policy is evaluated on both the deployment context w and the uniform
   reference r,
 * the realised curriculum q̂ is reported next to the intended one,
-* the contextual learner (``docs/acl/design/contextual_learner.md``) runs on an
+* the contextual learner (``docs/archive/design/contextual_learner.md``) runs on an
   Ω with integer dimensions (``safe_lift_ant``): λ(ω) per context, told policy.
 
 Run with: JAX_PLATFORMS=cpu pytest tests/test_context_training.py -v
@@ -355,7 +355,7 @@ def test_end_to_end_one_round_per_call_with_both_evaluations(training_spec):
     rounds_with_completed_episodes = [step for step, m in round_entries if m[CURRICULUM + "num_completed_episodes"] > 0]
     assert len(rounds_with_completed_episodes) >= TOTAL_ROUNDS - 1
     # The stock logger's `episodic/*` keys are not compared against ours: its two
-    # `jax.debug.callback`s share unlocked state and race (docs/acl/known_defects.md).
+    # `jax.debug.callback`s share unlocked state and race (docs/known_defects.md).
 
     # evaluation on w and r, at the initial eval and after each of the 2 blocks
     evaluation_entries = [(s, m) for s, m in history if f"evaluation/{C.DEPLOYMENT_EVALUATION}/episode_reward" in m]

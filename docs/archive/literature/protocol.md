@@ -9,7 +9,7 @@ be extended to a full systematic pass if the thesis is positioned around it.
 make constrained RL training fail or struggle, as reported by people who tried?**
 
 Each property found becomes a candidate *situation* for the thesis chapter
-(`docs/acl/README.md`, *The goal*): a distribution over Ω that isolates that one
+(`docs/archive/task_board_2026-12-12.md`, *The goal*): a distribution over Ω that isolates that one
 property, on which curriculum methods are compared. Evidence that practitioners
 actually hit the property is what justifies a situation; properties nobody has
 reported struggling with are hypotheses, not situations.
@@ -23,7 +23,7 @@ problem side. One by-product is collected, because a supervisor will ask:
 
 ## Candidate properties (hypotheses going in)
 
-These come from the notebook (`docs/acl/archive/notebook/1-3.xml` p.2) and from reading the
+These come from the notebook (`docs/archive/before_2026-11/notebook/1-3.xml` p.2) and from reading the
 three surveys. The review tests whether each has evidence, and is explicitly
 asked to add properties that are **not** on this list.
 

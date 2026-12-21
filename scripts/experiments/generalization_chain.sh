@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The experiments of the generalization evaluation (docs/acl/README.md, steps 1, 3, 4, 5) on one
+# The experiments of the generalization evaluation (docs/archive/task_board_2026-12-12.md, steps 1, 3, 4, 5) on one
 # machine, one after another. Seed by seed: every experiment at seed 0 before any at seed 1, so
 # the first complete comparison exists after the first eight runs. After each block of runs the
 # group is scored (training/score.py) and its figure redrawn, so results appear as the chain goes.

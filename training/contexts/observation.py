@@ -3,7 +3,7 @@ context, as two labelled parts.
 
 A contextual CMDP puts the context ω in the state. Whether a network is allowed
 to read it is the learner's decision, taken per network (the critics always,
-the policy only when told; ``docs/acl/design/contextual_learner.md`` §2), so the
+the policy only when told; ``docs/archive/design/contextual_learner.md`` §2), so the
 observation must carry ω as a part a network can name rather than as columns
 appended to the sensor vector. :class:`ContextObservationWrapper` makes the
 observation the dict

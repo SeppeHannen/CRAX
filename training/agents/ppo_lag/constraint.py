@@ -10,7 +10,7 @@ a ``[1]`` array for a scalar λ, a network's parameters for λ(ω).
 
 :class:`ScalarConstraint` is the published PPO-Lagrange: one λ, updated from the
 batch's mean cost. The per-context forms λ(ω) are ``training.contexts.constraints``
-(``docs/acl/design/contextual_learner.md`` §1).
+(``docs/archive/design/contextual_learner.md`` §1).
 """
 from __future__ import annotations
 

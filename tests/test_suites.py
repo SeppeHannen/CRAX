@@ -35,11 +35,11 @@ SUITES = C.registered_environments()
 NUM_SLOTS = 2
 EPISODE_LENGTH = 5
 
-# Button's Ω contains layouts its arena cannot hold (docs/acl/known_defects.md):
+# Button's Ω contains layouts its arena cannot hold (docs/known_defects.md):
 # Uniform(Ω) reaches them and the reset raises. Strict, so the day Ω is fixed this flips.
 _UNIFORM_BUTTON_IS_INFEASIBLE = pytest.mark.xfail(
     strict=True, raises=Exception,
-    reason="safe_button_point: Uniform(Ω) samples layouts that do not fit the 2 m square (docs/acl/known_defects.md)",
+    reason="safe_button_point: Uniform(Ω) samples layouts that do not fit the 2 m square (docs/known_defects.md)",
 )
 SUITES_UNDER_UNIFORM = [
     pytest.param(name, marks=_UNIFORM_BUTTON_IS_INFEASIBLE) if name == "safe_button_point" else name for name in SUITES
@@ -229,7 +229,7 @@ def test_blind_thrust_into_the_fence_throws_no_robot_out():
     """Goal-point's solver converges on a robot pressed into a wall (Newton; crax/envs/safe_goal.py):
     64 robots in an empty arena under full thrust with a small constant turn for 300 steps, a slide
     along a wall into a corner, all end inside. Under the stock CG solver 7 % of such episodes left
-    the arena (docs/acl/known_defects.md), so 64 staying in is not chance."""
+    the arena (docs/known_defects.md), so 64 staying in is not chance."""
     env = envs.get_environment("safe_goal_point", level=3).unwrapped
     empty = jnp.zeros(len(env.CONTEXT_PARAMETERS)).at[-2:].set(jnp.asarray([0.2, 1.0]))  # no hazards, goal 0.2, drag 1
 
@@ -250,7 +250,7 @@ def test_blind_thrust_into_the_fence_throws_no_robot_out():
 
 
 def test_the_drag_is_a_value_of_the_episode_that_sets_how_fast_the_robot_goes_and_how_far_it_coasts():
-    """goal-point's hidden factor (docs/acl/design/generalization_evaluation.md): the same thrust
+    """goal-point's hidden factor (docs/archive/design/generalization_evaluation.md): the same thrust
     takes the robot further the lower the drag, and it coasts further once the thrust stops; the
     benchmark's drag, 1, is every level's. One compiled program serves every drag."""
     env = envs.get_environment("safe_goal_point", level=1).unwrapped

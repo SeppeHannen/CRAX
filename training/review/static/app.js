@@ -1,5 +1,5 @@
 // The review page: find an episode in three choices, watch it, see what the learner
-// thought at every step, compare two moments (docs/acl/design/episode_review.md §1).
+// thought at every step, compare two moments (docs/archive/design/episode_review.md §1).
 // The server hands over records; nothing is computed here beyond running sums.
 
 const $ = (id) => document.getElementById(id);

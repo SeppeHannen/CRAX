@@ -1,4 +1,4 @@
-"""The episode review (docs/acl/design/episode_review.md): recording the
+"""The episode review (docs/archive/design/episode_review.md): recording the
 evaluation episodes a run already simulates, with the learner's view of every
 step, and serving them to the review page.
 

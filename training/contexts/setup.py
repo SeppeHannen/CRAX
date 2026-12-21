@@ -7,13 +7,13 @@ A distribution is written as a short spec, the same grammar wherever one is name
     level:3            point mass on the suite's difficulty level 3
     staged:1,2,3       CRAX's manual curriculum: level 1, then 2, then 3, equal split of the rounds
     plr                Prioritized Level Replay scored by the reward critic's error (the paper's;
-                       docs/acl/design/prioritized_level_replay.md)
+                       docs/archive/design/prioritized_level_replay.md)
     plr:<signal>       the same, scored by that signal's magnitude: reward, cost, or lagrangian
                        (the advantage the policy loss optimises, A_r − λ A_c)
 
 The training distribution is what the student learns on. The **evaluation
 protocol** (:class:`~training.contexts.protocol.EvaluationProtocol`,
-``docs/acl/design/generalization_evaluation.md``) says where it may put mass:
+``docs/archive/design/generalization_evaluation.md``) says where it may put mass:
 on the protocol's training contexts, never on its held-out regions. A
 **reference** run trains on all of the protocol's contexts instead. The policy
 is evaluated on the deployment distribution w, uniformly on all of the

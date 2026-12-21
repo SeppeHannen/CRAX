@@ -513,7 +513,7 @@ def place_objects(
         activation: (num_items,) of 0/1; an inactive object is *parked* at
             ``hazards.PARKING_XY`` with a zero keepout, so it occupies no room in
             the arena and constrains nothing placed after it. ``None`` = all active.
-            (docs/acl/design/hazard_activation.md)
+            (docs/archive/design/hazard_activation.md)
 
     Returns:
         rng_key, positions_xy, keepouts_array, placed_count, placed_positions (num_items, 3)

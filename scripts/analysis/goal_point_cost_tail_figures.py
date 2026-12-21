@@ -1,4 +1,4 @@
-"""The figures of docs/acl/experiments/2026-10-19_goal_point_cost_tail_500M.md.
+"""The figures of docs/archive/experiments/2026-10-19_goal_point_cost_tail_500M.md.
 
     .venv/bin/python -m scripts.analysis.goal_point_cost_tail_figures
 
@@ -27,7 +27,7 @@ from training.dashboard.view import ARM_COLOURS  # noqa: E402
 
 GROUP = "goal_point_cost_tail_500M"
 BUDGET = 25.0
-FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/acl/experiments/figures/2026-10-19_goal_point_cost_tail_500M"
+FIGURES = pathlib.Path(__file__).resolve().parents[2] / "docs/archive/experiments/figures/2026-10-19_goal_point_cost_tail_500M"
 LAST_EVALUATIONS = 5
 
 # Arm label as the dashboard groups it -> the words the figure uses

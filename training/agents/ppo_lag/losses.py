@@ -169,7 +169,7 @@ def compute_learner_view(
     records: the critics' values, λ at each transition (``lagrange_multiplier``: ``[1]`` for
     a scalar constraint, ``[B, T]`` for a per-context one, as for the loss), and the
     advantages by the loss's arithmetic, with the Lagrangian advantage left unstandardised
-    (an episode has no minibatch to standardise over; ``docs/acl/design/episode_review.md`` §2)."""
+    (an episode has no minibatch to standardise over; ``docs/archive/design/episode_review.md`` §2)."""
     lagrange_multiplier = _time_first(lagrange_multiplier, data.reward.shape)
     estimates = critic_estimates(params, normalizer_params, data, ppo_network, discounting, reward_scaling, gae_lambda)
     batch_first = lambda per_step: jnp.swapaxes(per_step, 0, 1)

@@ -2,7 +2,7 @@
 
 Giuseppe Hannen. Four parts, one figure or video each. **The slides are
 `progress_update_2026-10-21.pptx`** (ten slides, the videos embedded; built by
-`scripts/analysis/progress_update_deck.py`); this file is the same material as
+`scripts/analysis/progress_update_deck.py`, removed, at the tag `before-thesis-cleanup-2026-12`); this file is the same material as
 prose, with the commands for the live demo at the end. The full numbers are in
 `experiments/2026-10-15_goal_point_learners_500M.md` and
 `experiments/2026-10-19_goal_point_cost_tail_500M.md`.

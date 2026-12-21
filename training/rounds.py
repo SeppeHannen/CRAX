@@ -3,7 +3,7 @@
 The problem this solves. A context distribution has two halves that run in two
 places: it *samples* contexts inside the compiled training step, from parameters
 φ that are frozen for the whole call, and it *learns* from the episodes that
-completed — on the host, between calls (``docs/acl/design/training_round.md``).
+completed — on the host, between calls (``docs/archive/design/training_round.md``).
 For the host half to see every round's data and to hand back φ for the next
 round, one compiled call must be exactly one training step (a **round**), and
 the trainer must (a) ship the round's transitions to the host and (b) let
@@ -15,7 +15,7 @@ later curriculum method plugs in the same way.
 
 Next to the recorded state fields the hook receives the round's **learning
 signals**: per-transition quantities the learner derived from the rollout
-before updating (``docs/acl/design/learning_signals.md``). The agent that
+before updating (``docs/archive/design/learning_signals.md``). The agent that
 trains and the hook that teaches are independent plug-ins; what they agree on
 is :class:`Signal`, the vocabulary of signals. The agent declares which it
 *produces* (:class:`LearningSignalsFunction`), the hook declares which it

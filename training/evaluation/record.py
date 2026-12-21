@@ -1,5 +1,5 @@
 """One recorded evaluation episode: what happened, what the policy saw and did,
-and what the learner believed at every step (``docs/acl/design/episode_review.md`` §2).
+and what the learner believed at every step (``docs/archive/design/episode_review.md`` §2).
 
 An :class:`EpisodeRecord` is written once by :class:`~training.evaluation.recorder.EpisodeRecorder`
 and read by the viewer (``training/review``). It is one ``.npz`` file: the

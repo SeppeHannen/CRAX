@@ -7,7 +7,7 @@
 PPO-Lagrange keeps one multiplier λ and updates it from the mean cost of each
 round's training batch, so λ settles where the policy is on budget for whatever
 the curriculum is sampling now; the same policy then costs three to four times
-the budget on level 3 (`archive/research_design_brief.md` §6). This change gives every
+the budget on level 3 (`before_2026-11/research_design_brief.md` §6). This change gives every
 context run two switches. The **constraint** is held either with that one
 scalar λ or with a multiplier that is a function of the context, λ(ω), moved
 at each context by the cost observed there, in one of two function classes: a

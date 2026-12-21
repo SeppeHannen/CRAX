@@ -27,7 +27,7 @@ per-episode feedback (read at ``episode_done`` transitions, alongside
 
 Cost: the reset runs for all slots on every step whether or not any slot is
 done — that is how per-slot conditionals work on a GPU (see
-``docs/acl/design/per_slot_constraints.md``). How expensive that is depends on
+``docs/archive/design/per_slot_constraints.md``). How expensive that is depends on
 the suite's ``reset()``; it is the first thing to measure with
 ``--measure_performance``.
 
@@ -50,7 +50,7 @@ not:
   episode length after its context was drawn, in either regime.
 
 Decision of 2026-10-06; the lockstep run is
-``docs/acl/experiments/2026-10-06_goal_point_staged_vs_uniform.md``.
+``docs/archive/experiments/2026-10-06_goal_point_staged_vs_uniform.md``.
 
 Wrapper order follows Brax exactly, with this class in place of
 ``AutoResetWrapper`` and one more wrapper outside it::

@@ -2,7 +2,7 @@
 
 An episode is ~1000 steps; a slot contributes ~80 steps per round. An episode
 therefore spans about twelve rounds, and a statistic that is meant to describe
-the *whole* episode (PLR's L1 value loss, ``docs/acl/design/prioritized_level_replay.md``
+the *whole* episode (PLR's L1 value loss, ``docs/archive/design/prioritized_level_replay.md``
 fact 4) has to be accumulated over all of them. :class:`EpisodeTracker` holds,
 per slot and per requested :class:`~training.contexts.statistics.EpisodeStatistic`,
 the fold's running value since the slot's last episode ended, and closes it into
@@ -15,7 +15,7 @@ geometry with any associative ufunc and its identity. The tracker applies it,
 per statistic, to ``fold.map(signal)`` with ``fold.combine`` / ``fold.identity``,
 and once more with ``np.add`` / 0 over ones for the transition count. A new
 statistic is a new ``EpisodeStatistic``; nothing here changes
-(``docs/acl/design/learning_signals.md``).
+(``docs/archive/design/learning_signals.md``).
 
 The trainer never resets the environment between rounds while a round hook is
 installed (``ppo/train.py`` refuses ``num_resets_per_eval``), so slot ``s`` in

@@ -28,7 +28,7 @@ present; if staged degrades at a switch, it is λ alone, and plan item 3
 Three runs, identical except for the training distribution. PPO-Lagrange,
 `safe_goal_point`, 8192 envs, 1000-step episodes, cost budget 25, one seed.
 
-The environment as of this experiment (Decisions, `docs/acl/README.md`):
+The environment as of this experiment (Decisions, `docs/archive/task_board_2026-12-12.md`):
 
 - **One goal** (stock: two, of which the compass saw one).
 - **The arena walls are a fence**: static geometry, not observed, not costed

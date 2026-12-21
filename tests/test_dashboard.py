@@ -1,4 +1,4 @@
-"""The dashboard registry and view (docs/acl/design/dashboard.md §7).
+"""The dashboard registry and view (docs/archive/design/dashboard.md §7).
 
 * every key a PPO-Lagrange velocity run produces is registered — kept with a
   title and unit, or dropped with a reason — and the funnel raises on a key

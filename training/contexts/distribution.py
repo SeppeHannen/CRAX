@@ -6,7 +6,7 @@ arrays, its *parameters* ``φ_k`` (the thesis' Φ_{m,k}); the distribution class
 itself is stateless.
 
 Two halves, matching the two places code can run (see
-``docs/acl/design/training_round.md``):
+``docs/archive/design/training_round.md``):
 
 * :meth:`sample` is **JAX** and runs *inside* the compiled training step,
   every time a slot's episode ends. It may only use ``parameters`` and a PRNG key.
@@ -58,7 +58,7 @@ class ContextDistribution(Protocol):
     def required_statistics(self) -> FrozenSet[EpisodeStatistic]:
         """The per-episode numbers ``update`` reads from ``rollout.completed_episodes.statistics``.
         The trainer refuses an agent whose learning signals cannot supply them
-        (``docs/acl/design/learning_signals.md``). Empty for a distribution that
+        (``docs/archive/design/learning_signals.md``). Empty for a distribution that
         does not learn from the learner."""
 
     def initialise(self) -> DistributionParameters:

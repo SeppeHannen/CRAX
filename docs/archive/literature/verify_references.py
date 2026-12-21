@@ -6,7 +6,7 @@ column entry against arXiv (ids like 2103.09815 or 2103.09815v2) or Crossref
 mismatch is visible at a glance.
 
 Usage:
-    .venv/bin/python docs/acl/literature/verify_references.py screening.csv evidence.csv
+    .venv/bin/python docs/archive/literature/verify_references.py screening.csv evidence.csv
 """
 
 from __future__ import annotations

@@ -37,7 +37,7 @@ def main():
         if config.vision:
             raise ValueError(
                 "a context run does not train from pixels: its networks read {sensors, context}. Camera input next to "
-                "the context was removed after the tag experiments-2026-10 (docs/acl/decisions/2026-10-18_vision_set_aside.md)"
+                "the context was removed after the tag experiments-2026-10 (docs/archive/decisions/2026-10-18_vision_set_aside.md)"
             )
         if not (config.skip_rollout and config.skip_video):
             raise ValueError(
@@ -62,7 +62,7 @@ def main():
         print(f"{'=' * 50}\n")
 
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
-        # Context-distribution training (docs/acl): per-slot contexts, one
+        # Context-distribution training (docs/archive/design): per-slot contexts, one
         # compiled call per round, evaluation on w and Uniform(Ω). None when off.
         context_setup = contexts.context_training_setup(
             env_name,

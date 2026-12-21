@@ -1,6 +1,6 @@
 """Does a policy that meets the budget on the hazard totals it trained on meet it on totals it never saw?
 
-Step 1 of the plan (``docs/acl/README.md``): the baseline on the visible factor. Uniform
+Step 1 of the plan (``docs/archive/task_board_2026-12-12.md``): the baseline on the visible factor. Uniform
 sampling, no curriculum. The evaluation protocol ``hazard_total`` holds two bands of the total
 number of hazards out of training: 11–13, between trained totals (interpolation), and 17–20,
 beyond them (extrapolation). Training samples totals 0–10 and 14–16; the drag is the benchmark's.

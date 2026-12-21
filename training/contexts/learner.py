@@ -7,7 +7,7 @@ the whole training distribution (``scalar``), or a function of the context
 sensors only (blind), or its context too (told), except the coordinates no
 deployed robot could know (``Dimension.hidden``). The critics observe the whole
 context in every context run. The reasons are
-``docs/acl/design/contextual_learner.md``; this module turns the words into the
+``docs/archive/design/contextual_learner.md``; this module turns the words into the
 trainer arguments that realise them and into the arm label the dashboard groups
 runs by.
 """

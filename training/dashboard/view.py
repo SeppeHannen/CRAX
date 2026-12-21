@@ -1,6 +1,6 @@
 """The saved W&B view for one experiment group: what a reviewer sees, in the
 order they need it, with the words that make each panel readable without the
-code (``docs/acl/design/dashboard.md`` §7).
+code (``docs/archive/design/dashboard.md`` §7).
 
 Four sections, one per review question — Verdict, Mechanism, Trust, Detail.
 Each opens with a text panel, then the line plots for the kept metrics of that

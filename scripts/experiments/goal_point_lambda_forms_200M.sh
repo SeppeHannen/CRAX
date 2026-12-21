@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The two function classes of the per-context multiplier λ(ω) against each other
-# (docs/acl/design/contextual_learner.md §1): staged and uniform under `network` and under
+# (docs/archive/design/contextual_learner.md §1): staged and uniform under `network` and under
 # `additive`, 200 M steps each on safe_goal_point, policy told its context, one after the other.
 #   .venv/bin/python -m scripts.analysis.read_console_log runs/logs/goal_point_lambda_forms_200M_<arm>_*.log
 # Run detached:

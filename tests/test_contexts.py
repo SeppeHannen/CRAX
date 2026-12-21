@@ -230,7 +230,7 @@ def test_a_union_of_regions_samples_uniformly_over_all_its_contexts():
 
 
 def test_goal_points_hazard_total_protocol_holds_two_bands_out_of_training():
-    """The protocol of docs/acl/design/generalization_evaluation.md: totals 0–10 and 14–16 are
+    """The protocol of docs/archive/design/generalization_evaluation.md: totals 0–10 and 14–16 are
     trained on, 11–13 (between) and 17–20 (beyond) are held out; the four are all of the
     protocol's contexts, which are Ω at the benchmark's drag. Of the benchmark's levels only
     level 2 is trained on. Every suite has the protocol that holds nothing out."""

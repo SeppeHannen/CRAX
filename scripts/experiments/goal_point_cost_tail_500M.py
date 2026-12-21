@@ -3,7 +3,7 @@ that it has tried it, or both?
 
 On level 3 the per-context learner's mean cost is carried by one episode in two hundred: the
 agent enters a gap between two solid hazards too narrow to pass and re-approaches it for the
-rest of the episode (``docs/acl/decisions/2026-10-18_vision_set_aside.md`` §1–2; measured
+rest of the episode (``docs/archive/decisions/2026-10-18_vision_set_aside.md`` §1–2; measured
 2026-10-19: 76 % of all cost is solid contact, contact is intermittent, median 32 steps between
 touches). Two things the observation lacks, each one arm, and their combination:
 
@@ -14,7 +14,7 @@ touches). Two things the observation lacks, each one arm, and their combination:
   32 steps, as its time constant: that the agent has been touching, and not moving, for a while.
 
 **The memory was removed from the code after this experiment** (it changed neither the tail nor
-the return; ``docs/acl/experiments/2026-10-19_goal_point_cost_tail_500M.md``). The two arms that
+the return; ``docs/archive/experiments/2026-10-19_goal_point_cost_tail_500M.md``). The two arms that
 used it, ``memory`` and ``geometry_memory``, ran from the tag ``experiments-2026-10`` and are no
 longer defined here; check that tag out to rerun or replay them.
 

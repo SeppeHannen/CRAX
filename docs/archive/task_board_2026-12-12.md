@@ -158,7 +158,7 @@ the runs trained on, or one that leaves the policy's code untouched:
 # the combination has 210 cells, all rolled out at once: fewer episodes per cell
 .venv/bin/python -m training.score --group goal_point_combination_500M --episodes 32
 
-# the main figure and the numbers per learner and region -> docs/acl/experiments/figures/<group>/
+# the main figure and the numbers per learner and region -> docs/archive/experiments/figures/<group>/
 .venv/bin/python -m scripts.analysis.generalization_figures --groups goal_point_hazard_total_500M
 
 # how each run got there: cost per region and the multiplier through training, and the end state
@@ -269,7 +269,7 @@ Arms added to `goal_point_learners_500M` on 2026-11-05 (`scalar told`,
 ## Documents
 
 ```
-docs/acl/
+docs/archive/
   README.md                          this file
   thesis.md                          the working paper: question, related work, problem, learners and hypotheses, experiments, results
   known_defects.md                   faults in code or recorded data that a reader of results must know

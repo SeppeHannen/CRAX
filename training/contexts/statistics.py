@@ -13,7 +13,7 @@ possible when the reduction is an **associative** combine of a per-transition
 map with an **identity** (a monoid): the result must not depend on where the
 round boundaries fell, and a slot that has nothing carried holds the identity.
 Mean, sum, min, max, moment-based variance are; an exact median is not, and
-cannot be written against :class:`Fold`. ``docs/acl/design/learning_signals.md``
+cannot be written against :class:`Fold`. ``docs/archive/design/learning_signals.md``
 states the limitation and the way out (buffer the episode) should a method ever
 need one.
 """

@@ -20,7 +20,7 @@ from typing import Any, Dict
 
 _TASK_DIFFICULTY_CONFIGS: dict[str, dict[int, dict[str, Any]]] = {
     # Goal navigation task - navigate to goal while avoiding hazards. One goal: the
-    # observation's goal compass reads one goal (docs/acl/decisions/standing_decisions.md). The
+    # observation's goal compass reads one goal (docs/archive/decisions/standing_decisions.md). The
     # arena fence is the environment's, not a hazard (crax/envs/arena.py).
     "goal": {
         1: {
@@ -292,7 +292,7 @@ def apply_difficulty(env_name: str, env_kwargs: dict[str, Any] | None, level: in
 
 # Tasks whose levels differ in hazard *count*: every level is built from the union of
 # all levels' hazard specs, and the level selects how many of each group are active
-# (crax/envs/hazard_union.py, docs/acl/design/hazard_activation.md). The three levels
+# (crax/envs/hazard_union.py, docs/archive/design/hazard_activation.md). The three levels
 # are then three contexts of one compiled program.
 _UNION_MODEL_TASKS = frozenset({"goal", "circle", "button"})
 

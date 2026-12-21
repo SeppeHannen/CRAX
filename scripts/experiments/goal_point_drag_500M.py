@@ -1,6 +1,6 @@
 """Does a policy that meets the budget at the drags it trained on meet it at drags it never felt?
 
-Step 3 of the plan (``docs/acl/README.md``): the baseline on the hidden factor. The drag is how
+Step 3 of the plan (``docs/archive/task_board_2026-12-12.md``): the baseline on the hidden factor. The drag is how
 strongly the floor brakes the robot; the Lagrange function and the critics see it, no policy
 does. The evaluation protocol ``drag`` trains on every hazard total at drag 0.65–0.95 and
 1.1–1.5 and holds out 0.95–1.1, in the middle of the trained values (interpolation; it holds

@@ -1,5 +1,5 @@
 """The HTTP server behind the review page. It reads records and renders frames;
-it computes nothing about an episode (``docs/acl/design/episode_review.md`` §1).
+it computes nothing about an episode (``docs/archive/design/episode_review.md`` §1).
 
 Routes:
 
