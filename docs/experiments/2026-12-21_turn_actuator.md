@@ -68,14 +68,16 @@ Turning rate in rad/s.
 ## What this changes
 
 - The finding is the benchmark's, not this fork's
-  (`docs/upstream_notes.md`, item 33). It is on the list of open issues of
-  the task board: keep the benchmark's actuator and state its behaviour in
-  the thesis, or replace it, which changes the dynamics of the environment
-  and has to happen before tuning.
+  (`docs/upstream_notes.md`, item 33).
+- **Decided on 2026-12-21: Safe Goal Point has the torque actuator**
+  (`crax/envs/assets/safe/point.xml`). The other option that removes the
+  dead zone, more inertia on the turning joint with the servo kept, makes
+  the robot slow to reach its turning rate (2.6 rad/s on average over 2 s at
+  a full command, against 2.99) and needs an amount of inertia to be chosen.
 - A policy can only turn the robot with commands above half the range, and
   the turning rate it gets between 0.6 and 0.8 is nearly the same. What that
   costs in return and cost is what the four runs measure.
-- The torque actuator exists as an option on the branch
-  `experiment/turn_actuator` (`crax/envs/safe_goal.py`, `turn_actuator`),
-  with a test of both actuators. It is not on `generalization`: the actuator
-  that is not kept is removed after the decision.
+- The four runs use the branch `experiment/turn_actuator`, where the
+  actuator is an option (`turn_actuator`), so that one experiment holds both.
+  On `generalization` there is no option: the servo is rebuilt only in
+  `scripts/analysis/turn_response.py`, for the figures above.

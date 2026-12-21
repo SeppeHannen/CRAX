@@ -25,7 +25,9 @@ Nothing in this folder states a research question or a design.
   second checkout `../CRAX-turn` (branch `experiment/turn_actuator`, commit
   `3a22125`): four runs of about 2.6 hours, W&B group `turn_actuator_500M`,
   F2 and F3 with the benchmark's turn actuator and with a torque proportional
-  to the command (`upstream_notes.md`, item 33). Its progress is in
+  to the command (`upstream_notes.md`, item 33). The torque is the
+  environment's actuator since; the two runs with it are the first runs of T1
+  and T2 in the environment as it is now. Its progress is in
   `../CRAX-turn/runs/logs/turn_actuator_500M_chain.log`. Do not edit files in
   that folder while it runs. The measurements of the turn response are
   written up in `experiments/2026-12-21_turn_actuator.md`; the results of
@@ -66,6 +68,9 @@ Decided by Seppe on 2026-12-21:
   `upstream_notes.md`, items 30 and 32.
 - SCG is built from the paper and its public code.
 - The analysis uses 10,000 bootstrap resamples, as Chapter 5 says.
+- The turn actuator of Safe Goal Point is a torque proportional to the
+  command, in place of the benchmark's velocity servo, of which half the
+  command range did nothing (`experiments/2026-12-21_turn_actuator.md`).
 
 Open question for Seppe: a wrong drag input above the context space. With a
 true drag of 1.475 and an error of +0.05 the input would be 1.525. Chapter 5
@@ -74,8 +79,10 @@ Appendix C says 1.475, which is the true drag, so that case would have no
 error at all.
 
 For the thesis text (not changed from here): Appendix B gives the goal radius
-as 0.18 m with a note to confirm it, and its list of differences from the
-benchmark does not have the contact detection of `upstream_notes.md`, item 30.
+as 0.18 m with a note to confirm it, it describes the turn command as the
+target of a velocity controller, and its list of differences from the
+benchmark has neither the turn actuator (`upstream_notes.md`, item 33) nor
+the contact detection (item 30).
 `thesis/thesis.pdf` was built before the mock tables were regenerated with
 10,000 resamples.
 
@@ -87,7 +94,6 @@ can change a result is added here on the day it is found.
 
 | Issue | Where it is recorded | What has to be decided |
 |---|---|---|
-| Half of the robot's turn action does nothing, and the gyro in the observation reads a limit cycle. The benchmark's, not this fork's | `upstream_notes.md`, item 33; `experiments/2026-12-21_turn_actuator.md` | fix it (the benchmark's dynamics change), or accept it and state it in the thesis. Ask Tristan |
 | Contact with a solid hazard is read after the last physics substep of a step only; upstream now counts a touch at any substep | `upstream_notes.md`, item 30 | decided: not merged. The thesis's list of differences from the benchmark has to say so |
 | With many hazards a layout can have overlapping hazards, and a respawning goal that finds no free spot is placed on the robot. Neither is reported, and neither was measured for the 20 hazards of this model | `upstream_notes.md`, items 13 and 31 | measure how often both happen at 16 to 20 hazards; accept or fix |
 | `episodic/*` is lost on some rounds (a race in the benchmark's logger) | `known_defects.md`; `upstream_notes.md`, item 15 | fix (a lock), or make sure no result reads `episodic/*` |

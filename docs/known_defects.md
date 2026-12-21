@@ -132,6 +132,14 @@ experiment's write-up.
   the constraint a key that follows the run's seed
   (`training/agents/ppo_lag/train.py`).
 
+- **Up to 2026-12-21 half of the turn command of the point robot did nothing,
+  and its gyro read an oscillation** (found 2026-12-21; the benchmark's;
+  changed for goal-point on that day, `upstream_notes.md`, item 33). Every
+  goal-point run before that, and the two runs of the W&B group
+  `turn_actuator_500M` whose arm has no `turn_actuator=torque`, was trained
+  with a turn command that turned the robot only above half its range. Their
+  returns and costs are those of that robot.
+
 - **A replay could not restore a run with a multiplier network** (found and
   fixed 2026-12-21). `training/replay.py` built the structure to restore the
   learner state into with a multiplier of 0, which a multiplier network

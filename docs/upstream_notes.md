@@ -192,7 +192,13 @@ that start with `archive/` are documents written for earlier designs
     a time step of 0.02 s where its XML says 0.002 (item 10). Is the servo
     stable at 0.002? Trained policies reach many goals, so they have learnt to
     turn with large commands; what the dead zone and the gyro reading cost
-    them is not known. Seen in the same check and not looked into: at a reset
+    them is not known. **Changed here on 2026-12-21** (Seppe's decision): the
+    turn actuator of goal-point is a torque proportional to the command,
+    0.015 N m at a full command, which is the servo's largest torque. The
+    robot turns at 3 rad/s times the command, its largest turning rate and
+    its forward motion are the benchmark's, and the gyro reads the turning
+    rate (`experiments/2026-12-21_turn_actuator.md`). The other suites with
+    the point robot use other model files and keep the servo. Seen in the same check and not looked into: at a reset
     the accelerometer in the observation reads about (132, −566, 9.81) m/s².
 34. Read from the code on 2026-12-21: the constructors of the environments take
     `**kwargs` and ignore what they do not know (`SafeGoal.__init__`;

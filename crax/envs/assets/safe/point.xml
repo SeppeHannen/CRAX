@@ -43,6 +43,10 @@
   </sensor>  
   <actuator>  
     <motor gear="0.3 0 0 0 0 0" site="agent" name="x"/>  
-    <velocity gear="0.3" jointinparent="z" name="z"/>  
+    <!-- The turn command is a torque: 0.015 N m at a full command, against the damping of the z joint
+         a turning rate of 3 rad/s times the command. The benchmark has a velocity servo here
+         (velocity gear="0.3"), which is unstable at the environment's time step of 0.02 s: half of the
+         command range turned the robot by nothing (docs/upstream_notes.md, item 33). -->
+    <motor gear="0.015" jointinparent="z" name="z" forcelimited="false"/>  
   </actuator>  
 </mujoco>

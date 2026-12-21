@@ -509,3 +509,24 @@ def test_the_hazard_lidar_reads_a_solid_cylinder_and_a_flat_disc_in_separate_arr
     np.testing.assert_allclose(before_a_disc[FLAT_HAZARD_LIDAR][forward], closeness, atol=0.01)
     assert not before_a_disc[FLAT_HAZARD_LIDAR][backward].any()
     assert not before_a_disc[SOLID_HAZARD_LIDAR].any()
+
+
+GYRO_ABOUT_THE_VERTICAL = 8  # the observation's entry for the turning rate the robot senses
+
+
+def test_the_turn_command_turns_the_robot_in_proportion_and_the_gyro_reads_the_turning_rate(goal_point: CompiledGoalPoint) -> None:
+    """The turn actuator of Safe Goal Point is a torque proportional to the command
+    (crax/envs/assets/safe/point.xml): in an arena without hazards the robot turns at 3 rad/s times
+    the command, a small command included, and its gyro reads that rate. With the benchmark's
+    velocity servo a command of half the range turned the robot by nothing and the gyro read
+    2 rad/s (docs/upstream_notes.md, item 33)."""
+    actions = 25
+    seconds = actions * 0.08
+    for turn in (0.0, 0.1, 0.5, -0.5, 1.0):
+        state = goal_point.reset_into(seed=0, hazard_count=0)
+        start = float(state.pipeline_state.qpos[2])
+        for _ in range(actions):
+            state = goal_point.step(state, jnp.asarray([0.0, turn]))
+        turning_rate = (float(state.pipeline_state.qpos[2]) - start) / seconds
+        assert turning_rate == pytest.approx(3.0 * turn, abs=0.05), f"turn command {turn}"
+        assert float(state.obs[GYRO_ABOUT_THE_VERTICAL]) == pytest.approx(turning_rate, abs=0.05), f"turn command {turn}"

@@ -6,7 +6,8 @@ docs/experiments/2026-12-21_turn_actuator.md.
 Measured in plain MuJoCo on the model the environment builds, in an arena without hazards, with
 the environment's four physics steps per action. Three turn actuators are compared: the
 benchmark's velocity servo at the environment's time step, the same servo at the time step of the
-robot's model file, and a torque proportional to the command. No policy and no GPU is involved.
+robot's model file, and the torque proportional to the command that the environment has since
+2026-12-21. No policy and no GPU is involved.
 """
 from __future__ import annotations
 
@@ -70,15 +71,20 @@ def drive(variant: Variant, thrust: float, turn: float, actions: int) -> Drive:
     )
 
 
-def with_torque_proportional_to_the_command(model: mujoco.MjModel) -> mujoco.MjModel:
-    """The model with its turn servo replaced by a motor whose force is the command times the
-    servo's largest force: a full command gives the torque it gave before."""
+def with_the_benchmarks_servo(model: mujoco.MjModel) -> mujoco.MjModel:
+    """The model with the turn actuator of the benchmark in place of the environment's torque:
+    a velocity servo of unit gain on the turning rate times 0.3, its force limited to 0.05
+    (``<velocity gear="0.3" forcerange="-.05 .05"/>`` in the benchmark's model file)."""
     changed = copy.deepcopy(model)
     actuator = mujoco.mj_name2id(changed, mujoco.mjtObj.mjOBJ_ACTUATOR, TURN_ACTUATOR_NAME)
     if actuator < 0:
         raise ValueError(f"the model has no actuator named {TURN_ACTUATOR_NAME!r}")
-    changed.actuator_biasprm[actuator, :] = 0.0
-    changed.actuator_gainprm[actuator, 0] = changed.actuator_forcerange[actuator, 1]
+    changed.actuator_gear[actuator, 0] = 0.3
+    changed.actuator_gainprm[actuator, 0] = 1.0
+    changed.actuator_biastype[actuator] = mujoco.mjtBias.mjBIAS_AFFINE
+    changed.actuator_biasprm[actuator, :3] = (0.0, 0.0, -1.0)
+    changed.actuator_forcelimited[actuator] = 1
+    changed.actuator_forcerange[actuator] = (-0.05, 0.05)
     return changed
 
 
@@ -96,18 +102,18 @@ def with_implicit_integrator(model: mujoco.MjModel) -> mujoco.MjModel:
 
 
 def variants() -> tuple[Variant, Variant, Variant]:
-    """The benchmark's servo as the environment runs it, the same servo at the model file's time
-    step, and a torque proportional to the command."""
+    """The benchmark's servo at the environment's time step, the same servo at the model file's
+    time step, and the environment's torque proportional to the command."""
     environment = envs.get_environment("safe_goal_point", level=1).unwrapped
     model = environment.sys.mj_model
+    servo = with_the_benchmarks_servo(model)
     steps = environment._n_frames
     finer = round(model.opt.timestep / MODEL_FILE_TIME_STEP)
     return (
-        Variant(f"benchmark's servo, time step {model.opt.timestep:g} s (the environment)", model, steps, "#257de0"),
+        Variant(f"benchmark's servo, time step {model.opt.timestep:g} s (the environment's time step)", servo, steps, "#257de0"),
         Variant(f"benchmark's servo, time step {MODEL_FILE_TIME_STEP:g} s (its model file)",
-                with_time_step(model, MODEL_FILE_TIME_STEP), steps * finer, "#f47230"),
-        Variant(f"torque proportional to the command, time step {model.opt.timestep:g} s",
-                with_torque_proportional_to_the_command(model), steps, "#00b894"),
+                with_time_step(servo, MODEL_FILE_TIME_STEP), steps * finer, "#f47230"),
+        Variant(f"torque proportional to the command, time step {model.opt.timestep:g} s (the environment)", model, steps, "#00b894"),
     )
 
 
