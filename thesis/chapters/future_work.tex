@@ -1,0 +1,19 @@
+\chapter{Future work}\label{chapter:future_work}
+
+\TODO{Revise this chapter once the results are known.} The scope of this thesis leaves several questions open.
+
+\paragraph{The order of a curriculum.} A curriculum is a sequence of distributions. How much of its effect comes from the order of these distributions, and how much from the distribution over contexts that results when the whole sequence is averaged? A training run that draws all contexts from this average distribution would separate the two.
+
+\paragraph{An objective for each context.} All four formulations maximize the expected return under the target distribution, so the return part of the objective still changes with a curriculum, even where the constraint is imposed in every context. A formulation that requires optimality in every context,
+\[
+    \max_{\pi} J_r(\pi, x)
+    \quad \text{subject to} \quad J_c(\pi, x) \leq d
+    \qquad \text{for all } x \in X,
+\]
+removes this dependence for a context-conditioned policy. For a context-blind policy the objectives of different contexts conflict, and a notion of compromise between them would have to be chosen.
+
+\paragraph{Policies with memory.} Our policies map the current observation to an action. A policy with memory can infer the context from its history and then lies between \Ftwo{} and \Fthree{}: it needs no context input, like \Fthree{}, and can specialize to the context, like \Ftwo{}. Whether such a policy keeps the robustness of \Fthree{} to a wrong context input, which it does not need, and to changing dynamics, which it must detect, is open.
+
+\paragraph{Restoring the target distribution.} Section~\ref{section:curriculum-disturbance} shows that a curriculum changes the Lagrangian of \Fthree{}, and that importance weights would restore it at the price of a higher variance. Whether weighting only the multiplier update, or only the cost term of the policy update, removes the disturbance at a lower price has not been studied.
+
+\paragraph{Estimated contexts and physical robots.} We manipulate the context input by hand and change the dynamics in simulation. The next step is a context that is estimated online, with the errors that a real estimator makes, and a transfer of both formulations to a physical robot.

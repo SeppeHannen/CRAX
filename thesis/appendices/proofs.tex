@@ -1,0 +1,323 @@
+\chapter{Proofs}\label{appendix:proofs}
+
+This appendix contains the proofs that Chapters~\ref{chapter:theoretical_background} and~\ref{chapter:problem_formulation} defer. Every proof is split into steps, and each step uses only the definitions and the steps before it. The closed-form values of Propositions~\ref{prop:example-gap}, \ref{prop:initial-distribution-gap} and~\ref{prop:f3-multiplier-shift} were also confirmed by a numerical search over policies and multipliers for $\gamma = 0.9$.
+
+\section{Occupancy measures and balance equations}\label{proof:lemma:occupancy-measures}
+
+We prove Lemma~\ref{lemma:occupancy-measures}. Throughout, $\mathcal{M}$ is a finite CMDP under the discounted criterion. For a policy $\pi$, let
+\[
+    m^{\pi}(s) := \sum_{a \in A} \nu^{\pi}(s,a) = (1-\gamma) \sum_{t=0}^{\infty} \gamma^t\, \Prob^{\pi}(s_t = s)
+\]
+be the occupancy of state $s$. Because the action at time $t$ is drawn from $\pi(\cdot \mid s_t)$, we have $\Prob^{\pi}(s_t = s, a_t = a) = \Prob^{\pi}(s_t = s)\, \pi(a \mid s)$ for every $t$, and therefore
+\begin{equation}
+\label{eq:occupancy-factorizes}
+    \nu^{\pi}(s,a) = m^{\pi}(s)\, \pi(a \mid s)
+    \qquad \text{for all } s \in S,\ a \in A .
+\end{equation}
+
+\begin{proof}[Proof of Lemma~\ref{lemma:occupancy-measures}]
+\emph{Part 1.} Fix a state $s'$. For $t \ge 1$, the state $s_t$ is drawn from $P(\cdot \mid s_{t-1}, a_{t-1})$, so
+\[
+    \Prob^{\pi}(s_t = s') = \sum_{s \in S} \sum_{a \in A} \Prob^{\pi}(s_{t-1} = s, a_{t-1} = a)\, P(s' \mid s, a) .
+\]
+We split the sum in the definition of $m^{\pi}(s')$ into the term $t = 0$ and the terms $t \ge 1$:
+\begin{align*}
+    m^{\pi}(s')
+    &= (1-\gamma)\, \Prob^{\pi}(s_0 = s') + (1-\gamma) \sum_{t=1}^{\infty} \gamma^t \sum_{s, a} \Prob^{\pi}(s_{t-1} = s, a_{t-1} = a)\, P(s' \mid s, a) \\
+    &= (1-\gamma)\, P^0(s') + \gamma \sum_{s, a} P(s' \mid s, a)\, (1-\gamma) \sum_{t=1}^{\infty} \gamma^{t-1}\, \Prob^{\pi}(s_{t-1} = s, a_{t-1} = a) \\
+    &= (1-\gamma)\, P^0(s') + \gamma \sum_{s, a} P(s' \mid s, a)\, \nu^{\pi}(s, a) .
+\end{align*}
+The last step is the definition~\eqref{eq:occupancy-measure} after renaming $t - 1$ to $t$. This is the balance equation~\eqref{eq:balance-equations} for $s'$.
+
+\emph{Part 2.} Let $\nu \ge 0$ satisfy the balance equations, let $m(s) := \sum_{b \in A} \nu(s,b)$, and let $\pi$ be a policy with $\pi(a \mid s) = \nu(s,a) / m(s)$ whenever $m(s) > 0$.
+
+\emph{Step 1: $\nu(s,a) = m(s)\, \pi(a \mid s)$ for all $s$ and $a$.} If $m(s) > 0$, this is the assumption on $\pi$. If $m(s) = 0$, then $\nu(s,a) = 0$ for all $a$, because the $\nu(s,a)$ are nonnegative and sum to zero, and both sides are zero.
+
+\emph{Step 2: $m$ solves a linear system.} Let $P_{\pi}(s' \mid s) := \sum_{a \in A} \pi(a \mid s)\, P(s' \mid s, a)$. Inserting Step~1 into the balance equations gives
+\begin{equation}
+\label{eq:state-occupancy-system}
+    m(s') = (1-\gamma)\, P^0(s') + \gamma \sum_{s \in S} m(s)\, P_{\pi}(s' \mid s)
+    \qquad \text{for all } s' \in S .
+\end{equation}
+
+\emph{Step 3: $m^{\pi}$ solves the same system.} By Part~1, $\nu^{\pi}$ satisfies the balance equations. Inserting Equation~\eqref{eq:occupancy-factorizes} into them gives~\eqref{eq:state-occupancy-system} with $m^{\pi}$ in place of $m$.
+
+\emph{Step 4: the system~\eqref{eq:state-occupancy-system} has at most one solution.} Let $m$ and $m'$ be two solutions. Subtracting the two systems gives $m(s') - m'(s') = \gamma \sum_{s} \bigl( m(s) - m'(s) \bigr)\, P_{\pi}(s' \mid s)$. Taking absolute values and summing over $s'$,
+\begin{align*}
+    \sum_{s' \in S} |m(s') - m'(s')|
+    &\le \gamma \sum_{s' \in S} \sum_{s \in S} |m(s) - m'(s)|\, P_{\pi}(s' \mid s) \\
+    &= \gamma \sum_{s \in S} |m(s) - m'(s)| \sum_{s' \in S} P_{\pi}(s' \mid s)
+    = \gamma \sum_{s \in S} |m(s) - m'(s)| ,
+\end{align*}
+where the last equality holds because $P_{\pi}(\cdot \mid s)$ is a probability distribution. Since $\gamma < 1$, this is only possible if $\sum_{s} |m(s) - m'(s)| = 0$, that is, $m = m'$.
+
+\emph{Step 5: conclusion.} By Steps~2 to~4, $m = m^{\pi}$. By Step~1 and Equation~\eqref{eq:occupancy-factorizes}, $\nu(s,a) = m(s)\, \pi(a \mid s) = m^{\pi}(s)\, \pi(a \mid s) = \nu^{\pi}(s,a)$.
+
+\emph{Consequence.} By Part~1, every occupancy measure is a nonnegative solution of the balance equations. Conversely, let $\nu$ be a nonnegative solution. A policy as in Part~2 exists: use $\nu(s, \cdot) / m(s)$ in states with $m(s) > 0$ and an arbitrary action distribution elsewhere. By Part~2, $\nu$ is the occupancy measure of this policy. Hence $\mathcal{V}$ is the set of nonnegative solutions of the balance equations. This set is convex and closed, because it is defined by linear equations and the inequalities $\nu(s,a) \ge 0$. It is bounded: summing the balance equations over $s'$ gives $\sum_{s,a} \nu(s,a) = (1 - \gamma) + \gamma \sum_{s,a} \nu(s,a)$, hence $\sum_{s,a} \nu(s,a) = 1$, and with $\nu \ge 0$ every entry lies in $[0,1]$. A closed and bounded subset of $\R^{|S| |A|}$ is compact.
+\end{proof}
+
+\section{Strong duality from convexity}\label{proof:lemma:strong-duality}
+
+\begin{proof}[Proof of Lemma~\ref{lemma:strong-duality}]
+Write $L(v, \lambda) := f(v) - \sum_{i=1}^{M} \lambda_i ( g_i(v) - d )$.
+
+\emph{Step 1: $V^*$ is attained.} The feasible set $\{ v \in \mathcal{V} : g_i(v) \le d \text{ for all } i \}$ contains $\bar{v}$ and is a closed subset of the compact set $\mathcal{V}$. The continuous function $f$ attains its maximum on it. Let $v^*$ be a maximizer, so $f(v^*) = V^*$.
+
+\emph{Step 2: weak duality.} For a feasible $v$ and $\lambda \ge 0$, every term $\lambda_i ( g_i(v) - d )$ is nonpositive, so $L(v, \lambda) \ge f(v)$. Hence $\max_{v \in \mathcal{V}} L(v, \lambda) \ge V^*$ for every $\lambda \ge 0$, and $D^* \ge V^*$.
+
+\emph{Step 3: a convex set.} Let
+\[
+    \mathcal{A} := \bigl\{ (\xi, \xi_0) \in \R^M \times \R \ :\ \text{there is } v \in \mathcal{V} \text{ with } g_i(v) - d \le \xi_i \text{ for all } i \text{ and } f(v) \ge \xi_0 \bigr\} .
+\]
+A pair $(\xi, \xi_0)$ lies in $\mathcal{A}$ if some point of $\mathcal{V}$ violates the constraints by at most $\xi$ and reaches a value of at least $\xi_0$. The set $\mathcal{A}$ is convex: let $(\xi, \xi_0)$ and $(\xi', \xi_0')$ lie in $\mathcal{A}$ with points $v$ and $v'$, and let $\phi \in [0,1]$. The point $\phi v + (1 - \phi) v'$ lies in $\mathcal{V}$ because $\mathcal{V}$ is convex. Because $g_i$ and $f$ are linear,
+\begin{align*}
+    g_i\bigl( \phi v + (1-\phi) v' \bigr) - d
+    &= \phi \bigl( g_i(v) - d \bigr) + (1-\phi) \bigl( g_i(v') - d \bigr)
+    \le \phi\, \xi_i + (1-\phi)\, \xi_i' , \\
+    f\bigl( \phi v + (1-\phi) v' \bigr)
+    &= \phi f(v) + (1-\phi) f(v')
+    \ge \phi\, \xi_0 + (1-\phi)\, \xi_0' .
+\end{align*}
+Hence $\phi\, (\xi, \xi_0) + (1 - \phi)(\xi', \xi_0') \in \mathcal{A}$. This is the only step that uses the convexity of $\mathcal{V}$.
+
+\emph{Step 4: a supporting hyperplane.} The point $(0, V^*)$ lies in $\mathcal{A}$, with the point $v^*$. For $\xi_0 > V^*$ the point $(0, \xi_0)$ does not lie in $\mathcal{A}$, because a point $v \in \mathcal{V}$ with $g_i(v) - d \le 0$ for all $i$ is feasible and therefore has $f(v) \le V^*$. So $(0, V^*)$ is not an interior point of $\mathcal{A}$. By the supporting hyperplane theorem \citep[Section~2.5.2]{boyd2004} there is a vector $(\chi, \chi_0) \in \R^M \times \R$ with $(\chi, \chi_0) \neq 0$ and
+\begin{equation}
+\label{eq:supporting-hyperplane}
+    \sum_{i=1}^{M} \chi_i\, \xi_i + \chi_0\, \xi_0 \le \chi_0\, V^*
+    \qquad \text{for all } (\xi, \xi_0) \in \mathcal{A} .
+\end{equation}
+
+\emph{Step 5: signs.} Let $(\xi, \xi_0) \in \mathcal{A}$. Increasing a coordinate $\xi_j$ or decreasing $\xi_0$ keeps the pair in $\mathcal{A}$, with the same point $v$. If $\chi_j > 0$ for some $j$, the left-hand side of~\eqref{eq:supporting-hyperplane} would grow without bound as $\xi_j \to \infty$. If $\chi_0 < 0$, it would grow without bound as $\xi_0 \to -\infty$. Hence $\chi_j \le 0$ for all $j$ and $\chi_0 \ge 0$. With $\lambda_j := -\chi_j \ge 0$, Equation~\eqref{eq:supporting-hyperplane} reads
+\begin{equation}
+\label{eq:supporting-hyperplane-signed}
+    \chi_0\, \xi_0 - \sum_{i=1}^{M} \lambda_i\, \xi_i \le \chi_0\, V^*
+    \qquad \text{for all } (\xi, \xi_0) \in \mathcal{A} .
+\end{equation}
+
+\emph{Step 6: $\chi_0 > 0$.} Suppose that $\chi_0 = 0$. Then $\lambda \neq 0$, because $(\chi, \chi_0) \neq 0$, and~\eqref{eq:supporting-hyperplane-signed} reads $- \sum_i \lambda_i\, \xi_i \le 0$ for all $(\xi, \xi_0) \in \mathcal{A}$. The Slater point gives the pair $(\bar{\xi}, f(\bar{v})) \in \mathcal{A}$ with $\bar{\xi}_i := g_i(\bar{v}) - d < 0$. Then $- \sum_i \lambda_i\, \bar{\xi}_i > 0$, because every term $\lambda_i (-\bar{\xi}_i)$ is nonnegative and at least one is positive. This is a contradiction. This is the only step that uses Slater's condition.
+
+\emph{Step 7: conclusion.} Let $\lambda^* := \lambda / \chi_0 \ge 0$. For every $v \in \mathcal{V}$, the pair with $\xi_i = g_i(v) - d$ and $\xi_0 = f(v)$ lies in $\mathcal{A}$. Dividing~\eqref{eq:supporting-hyperplane-signed} by $\chi_0 > 0$ gives $L(v, \lambda^*) = f(v) - \sum_i \lambda^*_i ( g_i(v) - d ) \le V^*$ for every $v \in \mathcal{V}$. Hence $D^* \le \max_{v \in \mathcal{V}} L(v, \lambda^*) \le V^*$. With Step~2, $D^* = V^*$, and the infimum in the definition of $D^*$ is attained at $\lambda^*$.
+\end{proof}
+
+\section{Characterization of context-blind policies}
+\label{proof:proposition:context-blind-occupancy-measures}
+
+\begin{proof}[Proof of Proposition~\ref{proposition:context-blind-occupancy-measures}]
+Let $\mathcal{V}_{\mathrm{eq}}$ be the set of tuples $(\nu_x)_{x \in X} \in \prod_{x \in X} \mathcal{V}_x$ that satisfy the bilinear balance equations~\eqref{eq:bilinear-restrictions}. We show $\mathcal{V}_{\mathrm{blind}} \subseteq \mathcal{V}_{\mathrm{eq}}$ and $\mathcal{V}_{\mathrm{eq}} \subseteq \mathcal{V}_{\mathrm{blind}}$. For a tuple $(\nu_x)_{x \in X}$ we write $m_x(s) := \sum_{b \in A} \nu_x(s, b)$.
+
+\emph{Part 1: $\mathcal{V}_{\mathrm{blind}} \subseteq \mathcal{V}_{\mathrm{eq}}$.} Let $\pi \in \Pblind$ and let $(\nu_x)_{x \in X}$ be its occupancy tuple. Every $\nu_x$ lies in $\mathcal{V}_x$ by definition. By Equation~\eqref{eq:occupancy-factorizes}, applied in the CMDP $\mathcal{M}(x)$, we have $\nu_x(s,a) = m_x(s)\, \pi(a \mid s)$, where $\pi(a \mid s)$ does not depend on $x$ because $\pi$ is context-blind. For all $s$, $a$, $x$ and $y$,
+\[
+    \nu_x(s,a)\, m_y(s) = m_x(s)\, \pi(a \mid s)\, m_y(s) = \nu_y(s,a)\, m_x(s) ,
+\]
+which is Equation~\eqref{eq:bilinear-restrictions}.
+
+\emph{Part 2: $\mathcal{V}_{\mathrm{eq}} \subseteq \mathcal{V}_{\mathrm{blind}}$.} Let $(\nu_x)_{x \in X} \in \mathcal{V}_{\mathrm{eq}}$.
+
+\emph{Step 1: define a context-blind policy.} For every state $s$ that has a context $x$ with $m_x(s) > 0$, choose one such context and call it $z(s)$. Define
+\[
+    \pi(a \mid s) := \frac{\nu_{z(s)}(s, a)}{m_{z(s)}(s)} .
+\]
+For every other state $s$, let $\pi(\cdot \mid s)$ be an arbitrary distribution over $A$. The policy $\pi$ does not depend on the context, so $\pi \in \Pblind$.
+
+\emph{Step 2: $\pi$ agrees with every $\nu_x$.} Fix a context $x$ and a state $s$ with $m_x(s) > 0$. Then $z := z(s)$ is defined and $m_z(s) > 0$. The bilinear balance equation for $s$, $a$ and the contexts $x$ and $z$ reads $\nu_x(s,a)\, m_z(s) = \nu_z(s,a)\, m_x(s)$. Dividing by $m_x(s)\, m_z(s) > 0$ gives
+\[
+    \frac{\nu_x(s,a)}{m_x(s)} = \frac{\nu_z(s,a)}{m_z(s)} = \pi(a \mid s) .
+\]
+
+\emph{Step 3: $\nu_x$ is the occupancy measure of $\pi$ in $\mathcal{M}(x)$.} Because $\nu_x \in \mathcal{V}_x$, it satisfies the balance equations of $\mathcal{M}(x)$ (Lemma~\ref{lemma:occupancy-measures}). By Step~2, $\pi(a \mid s) = \nu_x(s,a) / m_x(s)$ for every state $s$ with $m_x(s) > 0$. Part~2 of Lemma~\ref{lemma:occupancy-measures}, applied in $\mathcal{M}(x)$, gives $\nu_x^{\pi} = \nu_x$.
+
+\emph{Step 4: conclusion.} Step~3 holds for every context $x$, so $(\nu_x)_{x \in X}$ is the occupancy tuple of the context-blind policy $\pi$.
+\end{proof}
+
+\section{Duality gaps in Example~\ref{example:duality-gap}}\label{proof:example-gap}
+
+We prove Proposition~\ref{prop:example-gap}. Return, cost and Lagrangian of a context-blind policy $\pi$ depend on $\pi$ only through $(p, u) \in [0,1]^2$ with $p = \pi(a \mid s_0)$ and $u = \pi(a \mid s_1)$, and every pair $(p, u) \in [0,1]^2$ arises from some $\pi \in \Pblind$. The returns and costs are given by Equation~\eqref{eq:example-returns}. A maximum over $\Pblind$ is therefore a maximum over $(p, u) \in [0,1]^2$. Let
+\[
+    H(p, u) := p\,(1-u) + 2\,(1-p)\,u .
+\]
+With $\mu(1) = \mu(2) = \tfrac{1}{2}$, the objective of all formulations is
+\[
+    J_r^{\mu}(\pi) = \tfrac{1}{2}\, \gamma\, p\,(1-u) + \tfrac{1}{2} \cdot 2 \gamma\, (1-p)\,u = \tfrac{\gamma}{2}\, H(p, u) .
+\]
+
+\begin{lemma}\label{lemma:example-primal}
+Let $0 < \bar{d} < \tfrac{4}{9}$. The maximum of $H(p,u)$ over all $(p, u) \in [0,1]^2$ with $(1-p)\,u \le \bar{d}$ equals $1$ and is attained only at $(p, u) = (1, 0)$.
+\end{lemma}
+
+\begin{proof}
+The point $(1, 0)$ satisfies the constraint and $H(1, 0) = 1$. For any $(p, u)$,
+\[
+    H(p, u) - 1 = p - p u + 2 u - 2 p u - 1 = -(1 - p) + u\,(2 - 3p) .
+\]
+
+\emph{Case 1: $p \ge \tfrac{2}{3}$.} Then $2 - 3p \le 0$ and $u \ge 0$, so $u\,(2 - 3p) \le 0$ and $H(p,u) - 1 \le -(1-p) \le 0$. Equality requires $p = 1$ and then $u\,(2 - 3) = 0$, that is, $u = 0$.
+
+\emph{Case 2: $p < \tfrac{2}{3}$.} Then $1 - p > 0$, so the constraint gives $u \le \bar{d} / (1-p)$. Since $2 - 3p > 0$,
+\[
+    H(p, u) - 1 \le -(1-p) + \frac{\bar{d}\,(2 - 3p)}{1 - p} = - \frac{h(p)}{1 - p}
+    \qquad \text{with} \qquad
+    h(p) := (1-p)^2 - \bar{d}\,(2 - 3p) .
+\]
+Expanding, $h(p) = p^2 - (2 - 3\bar{d})\, p + (1 - 2\bar{d})$. Its discriminant is
+\[
+    (2 - 3\bar{d})^2 - 4\,(1 - 2\bar{d}) = 4 - 12\bar{d} + 9\bar{d}^2 - 4 + 8\bar{d} = \bar{d}\,(9\bar{d} - 4) < 0 ,
+\]
+because $0 < \bar{d} < \tfrac{4}{9}$. A quadratic function with a positive leading coefficient and a negative discriminant is positive everywhere. Hence $h(p) > 0$ and $H(p,u) - 1 < 0$.
+\end{proof}
+
+\begin{lemma}\label{lemma:corner}
+Let $B : [0,1]^2 \to \R$ be affine in $p$ for every fixed $u$ and affine in $u$ for every fixed $p$. Then the maximum of $B$ over $[0,1]^2$ is attained at one of the four corners $(0,0)$, $(1,0)$, $(0,1)$ and $(1,1)$.
+\end{lemma}
+
+\begin{proof}
+An affine function on $[0,1]$ attains its maximum at $0$ or at $1$. For every fixed $u$, therefore, $B(p,u) \le \max\{ B(0,u), B(1,u) \}$ for all $p \in [0,1]$. The functions $u \mapsto B(0,u)$ and $u \mapsto B(1,u)$ are affine, so $B(0,u) \le \max\{ B(0,0), B(0,1) \}$ and $B(1,u) \le \max\{ B(1,0), B(1,1) \}$ for all $u \in [0,1]$. Hence
+\[
+    B(p,u) \le \max\bigl\{ B(0,0),\ B(0,1),\ B(1,0),\ B(1,1) \bigr\}
+    \qquad \text{for all } (p,u) \in [0,1]^2 .
+\]
+The right-hand side is the value of $B$ at a corner. Hence the maximum of $B$ over $[0,1]^2$ exists, equals the largest of the four corner values and is attained at a corner with this value.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:example-gap}]
+Recall that $d = \gamma / 8$.
+
+\emph{Slater's condition.} The context-blind policy with $(p, u) = (1, 0)$ has $J_c(\pi, 1) = 0 < d$ and $J_c(\pi, 2) = \gamma\,(1-1) \cdot 0 = 0 < d$. Its aggregate cost is $0 < d$ as well.
+
+\emph{\Fthree{}, optimal value.} The constraint of context~1 always holds because $J_c(\pi, 1) = 0$. The constraint of context~2 is $\gamma\,(1-p)\,u \le \gamma/8$, that is, $(1-p)\,u \le \tfrac{1}{8}$. By Lemma~\ref{lemma:example-primal} with $\bar{d} = \tfrac{1}{8}$, the maximum of $H$ under this constraint is $1$. Hence $V_3^* = \tfrac{\gamma}{2} = \tfrac{8}{16}\gamma$.
+
+\emph{\Fthree{}, dual optimal value.} Inserting Equation~\eqref{eq:example-returns} into $L^{\mathrm{pc}}$ of Definition~\ref{def:lagrangians} gives
+\begin{align*}
+    L^{\mathrm{pc}}(\pi, \lambda)
+    &= \tfrac{1}{2} \bigl[ \gamma\, p\,(1-u) - \lambda(1)\,(0 - d) \bigr]
+     + \tfrac{1}{2} \bigl[ 2\gamma\,(1-p)\,u - \lambda(2)\, \bigl( \gamma\,(1-p)\,u - d \bigr) \bigr] \\
+    &= \tfrac{d}{2} \bigl( \lambda(1) + \lambda(2) \bigr) + \tfrac{\gamma}{2}\, B_\lambda(p, u),
+    \qquad
+    B_\lambda(p, u) := p\,(1-u) + \bigl( 2 - \lambda(2) \bigr)\,(1-p)\,u .
+\end{align*}
+For fixed $\lambda$, the function $B_\lambda$ satisfies the assumption of Lemma~\ref{lemma:corner}. Its values at the corners are $B_\lambda(0,0) = 0$, $B_\lambda(1,0) = 1$, $B_\lambda(0,1) = 2 - \lambda(2)$ and $B_\lambda(1,1) = 0$. Hence
+\[
+    \max_{\pi \in \Pblind} L^{\mathrm{pc}}(\pi, \lambda)
+    = \tfrac{d}{2} \bigl( \lambda(1) + \lambda(2) \bigr) + \tfrac{\gamma}{2} \max\bigl\{ 1,\ 2 - \lambda(2) \bigr\} .
+\]
+We minimize this expression over $\lambda \ge 0$. It increases in $\lambda(1)$, so $\lambda(1) = 0$. For $0 \le \lambda(2) \le 1$ it equals $\tfrac{d}{2} \lambda(2) + \tfrac{\gamma}{2} ( 2 - \lambda(2) ) = \gamma - \tfrac{1}{2} \lambda(2)\,(\gamma - d)$, which decreases in $\lambda(2)$ because $d < \gamma$. For $\lambda(2) \ge 1$ it equals $\tfrac{d}{2} \lambda(2) + \tfrac{\gamma}{2}$, which increases in $\lambda(2)$. The minimum is at $\lambda(2) = 1$:
+\[
+    D_3^* = \tfrac{d}{2} + \tfrac{\gamma}{2} = \tfrac{1}{16}\gamma + \tfrac{8}{16}\gamma = \tfrac{9}{16}\gamma .
+\]
+
+\emph{\Fzero{}, optimal value.} The aggregate constraint is $J_c^{\mu}(\pi) = \tfrac{1}{2} \cdot 0 + \tfrac{1}{2}\, \gamma\,(1-p)\,u \le \gamma / 8$, that is, $(1-p)\,u \le \tfrac{1}{4}$. By Lemma~\ref{lemma:example-primal} with $\bar{d} = \tfrac{1}{4}$, $V_0^* = \tfrac{\gamma}{2} = \tfrac{8}{16}\gamma$.
+
+\emph{\Fzero{}, dual optimal value.} With one multiplier $\lambda \ge 0$,
+\[
+    L^{\mathrm{agg}}(\pi, \lambda)
+    = \tfrac{\gamma}{2}\, H(p,u) - \lambda \bigl( \tfrac{\gamma}{2}\,(1-p)\,u - d \bigr)
+    = \lambda\, d + \tfrac{\gamma}{2} \bigl[ p\,(1-u) + (2 - \lambda)\,(1-p)\,u \bigr] .
+\]
+The bracket is the function $B_\lambda$ from above with $\lambda$ in place of $\lambda(2)$, so $\max_{\pi \in \Pblind} L^{\mathrm{agg}}(\pi, \lambda) = \lambda\, d + \tfrac{\gamma}{2} \max\{ 1, 2 - \lambda \}$. For $0 \le \lambda \le 1$ this equals $\gamma - \lambda\,( \tfrac{\gamma}{2} - d )$, which decreases in $\lambda$ because $d < \tfrac{\gamma}{2}$. For $\lambda \ge 1$ it equals $\lambda\, d + \tfrac{\gamma}{2}$, which increases. The minimum is at $\lambda = 1$:
+\[
+    D_0^* = d + \tfrac{\gamma}{2} = \tfrac{2}{16}\gamma + \tfrac{8}{16}\gamma = \tfrac{10}{16}\gamma .
+\]
+
+\emph{\Ftwo{}.} A context-conditioned policy chooses $(p_1, u_1)$ for context~1 and $(p_2, u_2)$ for context~2 independently. In context~1, $J_r(\pi, 1) = \gamma\, p_1 (1 - u_1) \le \gamma$ with equality for $(p_1, u_1) = (1, 0)$, and the cost is zero. In context~2, $J_r(\pi, 2) = 2\, J_c(\pi, 2) \le 2d = \gamma/4$ for every feasible policy, with equality for $(p_2, u_2) = (0, \tfrac{1}{8})$. The objective is $\tfrac{1}{2} J_r(\pi, 1) + \tfrac{1}{2} J_r(\pi, 2)$, each of its two terms depends only on the policy of one context, and each constraint involves only one context. The two contexts can therefore be optimized separately, and
+\[
+    V_2^* = \tfrac{1}{2} \max_{J_c(\cdot, 1) \le d} J_r(\cdot, 1) + \tfrac{1}{2} \max_{J_c(\cdot, 2) \le d} J_r(\cdot, 2) .
+\]
+By the two maxima above,
+\[
+    V_2^* = \tfrac{1}{2}\, \gamma + \tfrac{1}{2} \cdot \tfrac{\gamma}{4} = \tfrac{10}{16}\gamma .
+\]
+The policy with $(1, 0)$ in both contexts satisfies both constraints strictly, so Proposition~\ref{prop:conditioned-zero-gap} gives $D_2^* = V_2^*$.
+\end{proof}
+
+\section{An example in which only the initial distribution differs}\label{appendix:example-initial-distribution}
+
+This section supports Remark~\ref{rem:single-task-equiv}. It gives a family whose contexts share the transition function, the reward function and the cost function and differ only in the initial state. \Fzero{} has zero duality gap in this family and \Fthree{} has a positive one.
+
+\begin{example}[Two contexts with different initial states]\label{example:initial-distribution}
+Let $X = \{1, 2\}$ with $\mu(1) = \mu(2) = \tfrac{1}{2}$, $S = \{s_0, s_1, s_{\mathrm{end}}\}$ and $A = \{a, b\}$. The state $s_{\mathrm{end}}$ is absorbing with zero reward and cost. In $s_0$, action $a$ leads to $s_1$ with zero reward and cost, and action $b$ leads to $s_{\mathrm{end}}$ with reward $w$ and zero cost, where $0 < w < \gamma$. In $s_1$, both actions lead to $s_{\mathrm{end}}$; action $a$ gives reward $1$ and cost $1$, and action $b$ gives zero reward and cost. Context~1 starts in $s_0$ and context~2 starts in $s_1$. The cost threshold satisfies $0 < d < 1$.
+\end{example}
+
+Return, cost and Lagrangian of a context-blind policy $\pi$ depend on $\pi$ only through $p := \pi(a \mid s_0)$ and $u := \pi(a \mid s_1)$, and
+\begin{equation}
+\label{eq:example-initial-returns}
+    J_r(\pi, 1) = (1-p)\, w + \gamma\, p\, u, \qquad
+    J_c(\pi, 1) = \gamma\, p\, u, \qquad
+    J_r(\pi, 2) = u, \qquad
+    J_c(\pi, 2) = u .
+\end{equation}
+
+\begin{proposition}\label{prop:initial-distribution-gap}
+In Example~\ref{example:initial-distribution}, the context-blind policy with $(p, u) = (0, 0)$ satisfies all constraints strictly, \Fzero{} has zero duality gap, and for \Fthree{}
+\[
+    V_3^* = \tfrac{1}{2} \max\{ w,\ \gamma d \} + \tfrac{1}{2}\, d
+    \qquad \text{and} \qquad
+    D_3^* = \tfrac{1}{2} \bigl[ (1 + \gamma)\, d + (1 - d)\, w \bigr] .
+\]
+The duality gap of \Fthree{} is $\tfrac{1}{2}\, d\,(\gamma - w) > 0$ if $w \ge \gamma d$ and $\tfrac{1}{2}\,(1-d)\, w > 0$ if $w < \gamma d$.
+\end{proposition}
+
+\begin{proof}
+\emph{Slater's condition and \Fzero{}.} The policy with $(p, u) = (0, 0)$ has zero cost in both contexts. The contexts differ only in the initial state, so \Fzero{} is a single CMDP (Remark~\ref{rem:single-task-equiv}) and has zero duality gap by Corollary~\ref{cor:cmdp-strong-duality}.
+
+\emph{\Fthree{}, optimal value.} The constraint of context~2 is $u \le d$. It implies the constraint of context~1, because $\gamma\, p\, u \le \gamma\, d < d$. The objective is
+\[
+    J_r^{\mu}(\pi) = \tfrac{1}{2} \bigl[ (1-p)\, w + \gamma\, p\, u \bigr] + \tfrac{1}{2}\, u .
+\]
+For every fixed $p$ it increases in $u$, so $u = d$ is optimal. At $u = d$ the objective equals $\tfrac{1}{2} [ w + p\,(\gamma d - w) ] + \tfrac{1}{2}\, d$, which is affine in $p$. It is maximized by $p = 0$ if $w \ge \gamma d$, with value $\tfrac{1}{2} w + \tfrac{1}{2} d$, and by $p = 1$ otherwise, with value $\tfrac{1}{2} \gamma d + \tfrac{1}{2} d$.
+
+\emph{\Fthree{}, dual optimal value.} Inserting Equation~\eqref{eq:example-initial-returns} into $L^{\mathrm{pc}}$ gives
+\[
+    L^{\mathrm{pc}}(\pi, \lambda) = \tfrac{d}{2} \bigl( \lambda(1) + \lambda(2) \bigr) + \tfrac{1}{2}\, \tilde{B}_\lambda(p, u),
+    \quad
+    \tilde{B}_\lambda(p, u) := (1-p)\, w + \gamma \bigl( 1 - \lambda(1) \bigr)\, p\, u + \bigl( 1 - \lambda(2) \bigr)\, u .
+\]
+By Lemma~\ref{lemma:corner}, the maximum of $\tilde{B}_\lambda$ is attained at a corner. The corner values are $\tilde{B}_\lambda(0,0) = w$, $\tilde{B}_\lambda(1,0) = 0$, $\tilde{B}_\lambda(0,1) = w + 1 - \lambda(2)$ and $\tilde{B}_\lambda(1,1) = \gamma\,(1 - \lambda(1)) + 1 - \lambda(2)$.
+
+A maximum is at least as large as any weighted average of the values over which it is taken. Weighting $\tilde{B}_\lambda(1,1)$ by $d$ and $\tilde{B}_\lambda(0,0)$ by $1 - d$ gives, for every $\lambda \ge 0$,
+\begin{align*}
+    \max_{\pi \in \Pblind} L^{\mathrm{pc}}(\pi, \lambda)
+    &\ge \tfrac{d}{2} \bigl( \lambda(1) + \lambda(2) \bigr) + \tfrac{1}{2} \Bigl[ d\, \bigl( \gamma\,(1 - \lambda(1)) + 1 - \lambda(2) \bigr) + (1 - d)\, w \Bigr] \\
+    &= \tfrac{1}{2} \bigl[ (1 + \gamma)\, d + (1 - d)\, w \bigr] + \tfrac{d}{2}\,(1 - \gamma)\, \lambda(1) \\
+    &\ge \tfrac{1}{2} \bigl[ (1 + \gamma)\, d + (1 - d)\, w \bigr] .
+\end{align*}
+This lower bound is attained at $\lambda(1) = 0$ and $\lambda(2) = 1 + \gamma - w$. There the corner values are $w$, $0$, $2w - \gamma$ and $w$, and their maximum is $w$ because $w < \gamma$. The dual function then equals $\tfrac{d}{2}\,(1 + \gamma - w) + \tfrac{1}{2}\, w = \tfrac{1}{2} [ (1 + \gamma)\, d + (1 - d)\, w ]$. This proves the formula for $D_3^*$.
+
+\emph{Duality gap.} If $w \ge \gamma d$, then $D_3^* - V_3^* = \tfrac{1}{2} [ (1+\gamma)\, d + (1-d)\, w - w - d ] = \tfrac{1}{2}\, d\,(\gamma - w)$, which is positive because $w < \gamma$. If $w < \gamma d$, then $D_3^* - V_3^* = \tfrac{1}{2} [ (1+\gamma)\, d + (1-d)\, w - \gamma d - d ] = \tfrac{1}{2}\,(1-d)\, w$, which is positive because $d < 1$ and $w > 0$.
+\end{proof}
+
+The lower bound in the proof has an interpretation. The dual optimal value is the return of an agent that, at the start of each episode, follows the policy $(p, u) = (1, 1)$ with probability $d$ and the policy $(0, 0)$ otherwise. Such an agent satisfies both constraints, but it is not a context-blind policy in the sense of Definition~\ref{def:policy-classes}, because its action in $s_1$ depends on a choice made at the start of the episode.
+
+\section{The optimal multiplier in Example~\ref{example:curriculum}}\label{proof:f3-multiplier-shift}
+
+\begin{proof}[Proof of Proposition~\ref{prop:f3-multiplier-shift}]
+The Lagrangian $L_q$ depends on a context-blind policy $\pi$ only through $p := \pi(a \mid s_0) \in [0,1]$, and we write $L_q(p, \lambda)$. By Equation~\eqref{eq:q-weighted-lagrangian}
+\begin{align}
+    L_q(p, \lambda)
+    &= q(1) \bigl[ p - \lambda(1)\,(p - d) \bigr] + q(2) \bigl[ w\, p - \lambda(2)\,(0 - d) \bigr] \nonumber \\
+    &= p\, K(\lambda) + d \bigl[ q(1)\, \lambda(1) + q(2)\, \lambda(2) \bigr],
+    \qquad
+    K(\lambda) := q(1) \bigl( 1 - \lambda(1) \bigr) + q(2)\, w . \label{eq:curriculum-example-lagrangian}
+\end{align}
+
+\emph{Step 1: the stated pairs are saddle points.} Let $\pi^*$ be a context-blind policy with $p^* := \pi^*(a \mid s_0) = d$ and an arbitrary action distribution in $s_{\mathrm{end}}$, and let $\lambda^*(1) = 1 + w\, q(2)/q(1)$ and $\lambda^*(2) = 0$. Then
+\[
+    K(\lambda^*) = q(1) \Bigl( 1 - 1 - w\, \frac{q(2)}{q(1)} \Bigr) + q(2)\, w = 0 ,
+\]
+so $L_q(p, \lambda^*)$ does not depend on $p$, and the first saddle-point inequality holds with equality. For the second inequality, we evaluate~\eqref{eq:curriculum-example-lagrangian} at $p^* = d$:
+\[
+    L_q(d, \lambda) = d \bigl[ q(1) - q(1)\,\lambda(1) + q(2)\,w \bigr] + d \bigl[ q(1)\,\lambda(1) + q(2)\,\lambda(2) \bigr]
+    = d \bigl[ q(1) + q(2)\,w + q(2)\,\lambda(2) \bigr] .
+\]
+This expression does not depend on $\lambda(1)$ and increases in $\lambda(2)$, so it is minimized over $\lambda \ge 0$ by every $\lambda$ with $\lambda(2) = 0$, in particular by $\lambda^*$.
+
+\emph{Step 2: there are no other saddle points.} Let $(\pi', \lambda')$ be a saddle point and let $p' := \pi'(a \mid s_0)$.
+
+\emph{(i) Consequences of the second inequality.} The multiplier $\lambda'$ minimizes
+\[
+    \lambda \mapsto L_q(p', \lambda) = p'\, \bigl( q(1) + q(2)\,w \bigr) - q(1)\,\lambda(1)\,(p' - d) + q(2)\,\lambda(2)\, d
+\]
+over $\lambda \ge 0$. If $p' > d$, this function is unbounded below as $\lambda(1) \to \infty$ and has no minimizer. Hence $p' \le d$. The coefficient of $\lambda(2)$ is $q(2)\, d > 0$, hence $\lambda'(2) = 0$. If $p' < d$, the coefficient of $\lambda(1)$ is positive, hence $\lambda'(1) = 0$.
+
+\emph{(ii) Consequences of the first inequality.} The policy $p'$ maximizes $p \mapsto p\, K(\lambda')$ over $[0,1]$. If $K(\lambda') > 0$, then $p' = 1 > d$, which contradicts (i). If $K(\lambda') < 0$, then $p' = 0 < d$, so $\lambda'(1) = 0$ by (i), and then $K(\lambda') = q(1) + q(2)\,w > 0$, a contradiction. Hence $K(\lambda') = 0$, which gives $\lambda'(1) = 1 + w\, q(2)/q(1)$.
+
+\emph{(iii) Conclusion.} Since $\lambda'(1) > 0$, the case $p' < d$ is excluded by (i), so $p' = d$. Together with $\lambda'(2) = 0$, the pair $(\pi', \lambda')$ is one of the pairs of Step~1.
+\end{proof}

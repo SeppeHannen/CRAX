@@ -1,0 +1,97 @@
+\chapter{Implementation details}\label{appendix:implementation}
+
+This appendix describes the environment and the learner in the detail needed to reproduce the experiments. It follows the order of Sections~\ref{section:environment} and~\ref{section:learning-setup}.
+
+\section{Environment}
+
+\paragraph{Simulation.} The environment is simulated with MuJoCo XLA through the CRAX benchmark \citep{tomilin2026crax}, which runs thousands of environments in parallel on one GPU. One physics step is 0.02\,s and an action is held for four physics steps, which gives a control period of 0.08\,s. An episode has 1000 actions and is not ended early. The contact solver is Newton's method with four iterations.
+
+\paragraph{Robot.} The robot is a sphere with a radius of 0.1\,m that moves in the plane and turns about the vertical axis. The first action component drives a motor that pushes the robot along its heading. The force saturates already at $|a_1| = 0.05$, so the thrust is close to on or off in practice. The second action component is the target of a velocity controller for the turning rate. The translational motion is damped with a coefficient of $0.01\, \drag$, where $\drag$ is the drag of the context, and the damping of the turning motion does not depend on the context. The drag is set when an episode starts. For the drag schedules of Section~\ref{section:rq4} it is set again at every time step.
+
+\paragraph{Arena and layout.} Objects are placed in a square of 5\,m by 5\,m around the origin. A fence stands 0.5\,m outside this square. The robot can touch the fence but does not observe it, and the fence gives no cost. At the start of an episode the robot is placed at the origin with its heading along the first axis, up to a small random perturbation. The goal is placed first and the hazards after it. An object is placed by drawing 100 candidate positions uniformly from the square and taking the candidate with the largest clearance from all objects placed so far, so that layouts are spread out. The goal is a disc with a radius of 0.18\,m. \TODO{Confirm the fixed goal radius.} When the robot reaches the goal, a new goal is drawn uniformly from the positions that do not overlap the robot or a hazard.
+
+\paragraph{Hazards.} The simulation always contains 12 flat discs and 8 solid cylinders. A context with $h$ hazards uses $h$ of them, and the others are parked far outside the arena, where they give no cost and are not observed. This keeps the size of the simulation and of the observation the same in every context. The cost of a time step is
+\[
+    c_t = \sum_{i \in \text{flat discs}} 2 \max\Bigl\{ 0,\ 1 - \frac{\ell_i}{0.4} \Bigr\} \; + \sum_{j \in \text{solid cylinders}} 3 \cdot \mathbf{1}[\text{the robot touches } j] ,
+\]
+where the sums run over the hazards that the context uses and $\ell_i$ is the distance in meters between the center of the robot and the center of disc $i$.
+
+\paragraph{Lidars.} A lidar divides the directions around the robot into 16 sectors of $22.5^{\circ}$ and has a range of 3\,m. The reading of a sector is the closeness $\max\{0, 1 - \ell/3\}$ of the nearest object in that sector, where $\ell$ is the distance to the center of the goal for the goal lidar and the distance to the surface of the hazard for the two hazard lidars. A hazard fills all sectors that it covers as seen from the robot.
+
+\paragraph{Differences from the benchmark.} Our environment differs from Safe Goal Point of \citet{tomilin2026crax} in the following ways.
+\begin{itemize}
+    \item The number of hazards is part of the context and changes between episodes. The benchmark has three levels with fixed numbers of hazards.
+    \item The drag is part of the context. A drag of 1 gives the dynamics of the benchmark.
+    \item There are separate hazard lidars for flat discs and solid cylinders, and they measure the distance to the surface of a hazard. In the benchmark one lidar measures the distance to the center of any hazard, so the robot cannot tell a hazard that it can cross from an obstacle.
+    \item There is one goal. The benchmark has two goals of which the compass points at one.
+    \item The walls of the arena are a fence without cost that is not observed. In the benchmark they are hazards.
+    \item Every episode has a new layout. In the benchmark a parallel environment repeats its first layout.
+    \item The parallel environments start at different time steps of their first episode during training, so that their episodes do not end in the same training round.
+    \item The contact solver is Newton's method. With the solver of the benchmark, a robot pressed against an obstacle was occasionally accelerated to many times its top speed.
+\end{itemize}
+
+\section{Learner}
+
+\paragraph{Networks.} The policy is a multilayer perceptron with four hidden layers of 32 units and swish activations. It outputs the mean and the scale of a Gaussian for each action component, and the sampled action is squashed to $(-1, 1)$ by the hyperbolic tangent. The reward critic and the cost critic are separate multilayer perceptrons with five hidden layers of 256 units. The multiplier network has two hidden layers of 64 units and a softplus output. Table~\ref{tab:formulations-as-trained} lists the inputs of each network. The observation is normalized with a running mean and standard deviation. The two components of the context are scaled linearly to $[-1, 1]$ over the context space $X$.
+
+\paragraph{Loss.} With the importance ratio $\omega_t(\theta)$ and the clipped objective of Equation~\eqref{eq:ppo-objective}, the loss of a minibatch is
+\begin{multline*}
+    - \E_t \Bigl[ \min \bigl( \omega_t(\theta)\, \hat{A}_t,\ \operatorname{clip}( \omega_t(\theta), 1 - \epsilon_{\mathrm{clip}}, 1 + \epsilon_{\mathrm{clip}} )\, \hat{A}_t \bigr) \Bigr] \\
+    + \tfrac{1}{4}\, \E_t \bigl[ ( V_r(o_t, x_t) - \hat{V}^r_t )^2 \bigr]
+    + \tfrac{1}{4}\, \E_t \bigl[ ( V_c(o_t, x_t) - \hat{V}^c_t )^2 \bigr]
+    - c_H\, \mathcal{H} ,
+\end{multline*}
+where $\hat{V}^r_t$ and $\hat{V}^c_t$ are the value targets of generalized advantage estimation, $\mathcal{H}$ is the entropy of the policy and $c_H$ its coefficient. The advantage is $\hat{A}_t = \tilde{A}^r_t - \lambda_\psi(x_t)\, \tilde{A}^c_t$, where $\tilde{A}^r_t$ and $\tilde{A}^c_t$ are the reward advantage and the cost advantage, each standardized to zero mean and unit variance over the minibatch. The multiplier network is held fixed during the policy update of a round.
+
+\paragraph{Multiplier update.} After the policy update, the targets of Equation~\eqref{eq:multiplier-target} are computed for all transitions of the round with the current multiplier network, and the network is fitted to them by 32 steps of Adam on the mean squared error over all transitions. The output layer is initialized such that $\lambda_\psi(x) = \lambda_0$ for every context. We update the network through targets and not by a gradient step on the Lagrangian, because the size of such a step is measured in the weights of the network and not in the multiplier. In preliminary experiments a gradient step with a rate at which a single multiplier is stable made the network diverge within tens of rounds. The softplus output never reaches zero, so a context whose constraint is inactive keeps a small positive multiplier.
+
+\paragraph{Hyperparameters.} Table~\ref{tab:hyperparameters} lists the hyperparameters. Those that are not tuned have the values of the benchmark.
+
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabular}{@{}ll@{}}
+        \toprule
+        Hyperparameter & Value \\
+        \midrule
+        Parallel environments & 8,192 \\
+        Time steps per training round & 655,360 (80 per environment) \\
+        Training rounds & 780 \\
+        Minibatches per round & 32, each of 20,480 transitions \\
+        Passes over the data of a round & 4 \\
+        Optimizer & Adam \\
+        Learning rate & tuned, $2.5 \times 10^{-4}$ or $5 \times 10^{-4}$ \\
+        Clipping parameter $\epsilon_{\mathrm{clip}}$ & 0.3 \\
+        Entropy coefficient $c_H$ & $5 \times 10^{-3}$ \\
+        Discount factor for advantage estimation & 0.99 \\
+        $\lambda_{\mathrm{GAE}}$ & 0.95 \\
+        Scaling of the reward in the loss & 0.1 \\
+        \midrule
+        Cost threshold $d$ & 25 per episode ($d/T = 0.025$ per time step) \\
+        Multiplier rate $\eta$ & tuned, 1, 3 or 10 \\
+        Initial multiplier $\lambda_0$ & 0.1 \\
+        Fit of the multiplier network & 32 steps of Adam, learning rate $3 \times 10^{-3}$ \\
+        \midrule
+        \plr{}: replay probability $p$ & tuned, 0.5 or 0.9 \\
+        \plr{}: temperature $\beta$ & 1 \\
+        \plr{}: staleness coefficient $\rho$ & 0.3 \\
+        \scg{}: distance bound $\epsilon$ & tuned, 0.07 or 0.14 \\
+        \scg{}: cost threshold $\tilde{d}$ & 30 \\
+        \scg{}: performance threshold $\zeta$ & half of the return without hazards (Appendix~\ref{appendix:tuning}) \\
+        \bottomrule
+    \end{tabular}
+    \caption[Hyperparameters of the learner and of the curricula]{Hyperparameters of the learner and of the curricula. Appendix~\ref{appendix:tuning} describes how the tuned values are selected.}
+    \label{tab:hyperparameters}
+\end{table}
+
+\section{Curricula}
+
+\paragraph{\plr{}.} A level is one of the 178 training cells. After every training round, each cell in which at least one episode ended during the round receives a new score, the mean of $|\hat{A}^r_t|$ over all transitions of those episodes, where $\hat{A}^r_t$ is the reward advantage. The cells are ranked by decreasing score, and the staleness of a cell is the number of rounds since its score was last set. The replay distribution~\eqref{eq:plr-replay} over cells is computed from these ranks and staleness values and is used for all episodes that start in the next round. Every such episode draws its cell from the replay distribution with probability $p$ and uniformly from the 178 cells otherwise. In both cases the drag is drawn uniformly from the band of the cell. The temperature of 1 is higher than the value of 0.1 that \citet{jiang2021plr} recommend: one replay distribution here serves the several hundred episodes that start in a round, and a low temperature would send most of them to the same few cells.
+
+\paragraph{\scg{}.} We follow \citet{koprulu2025} with the adaptations of Section~\ref{section:training-distributions}. A context $(\drag, h)$ has the scaled coordinates $(\drag - 0.5,\ h / 20) \in [0,1]^2$, and all distances are Euclidean distances between scaled coordinates. A context that the curriculum proposes outside the training contexts is replaced by the nearest training context, which includes rounding the hazard count. The curriculum is updated once per training round from the return and the cost of the episodes that ended in the round. \TODO{State the settings that the paper does not report, such as the buffer size and the regression of return and cost over contexts, after checking the reference implementation.}
+
+\section{Evaluation}
+
+\paragraph{Wrong context input.} For the evaluation with a wrong context input and the evaluation with changing drag (Appendix~\ref{appendix:evaluation}), the context that the policy receives is set independently of the context of the simulation. The observation is not changed.
+
+\paragraph{Changing drag.} For the evaluation with changing drag, the damping of the translational motion is set at every time step to the current drag of the random walk. The state of the simulation is not reset when the drag changes.

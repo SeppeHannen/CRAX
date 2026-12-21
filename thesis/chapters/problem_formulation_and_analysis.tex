@@ -1,0 +1,572 @@
+\chapter{Problem formulation and analysis}\label{chapter:problem_formulation}
+
+Training one policy for a family of CMDPs raises two questions that a single CMDP does not raise. What does the policy observe about the context? And where must the cost constraint hold? This chapter defines the four formulations that follow from these two questions (Section~\ref{section:formulations}) and argues that the constraint should hold in every context (Section~\ref{section:constraint-scope}). It then analyzes how the remaining choice, whether the policy observes the context, affects Lagrangian optimization: through the duality gap (Section~\ref{section:duality-gaps}) and through the response to a curriculum (Section~\ref{section:curriculum-disturbance}). Section~\ref{section:analysis-to-experiment} relates the analysis to the experiments of Chapter~\ref{chapter:empirical_analysis}.
+
+\begin{assumption}[Setting of this chapter]\label{assumption:setting}
+The state space $S$, the action space $A$ and the context space $X$ are finite. Return and cost follow the discounted criterion of Definition~\ref{def:return-and-cost} with $\gamma \in (0,1)$. The target distribution $\mu \in \Delta(X)$ satisfies $\mu(x) > 0$ for every $x \in X$.
+\end{assumption}
+
+\section{Four formulations}\label{section:formulations}
+
+A developer who trains an agent for a family of CMDPs should answer two questions before training:
+\begin{enumerate}
+    \item Which information about the context will the agent have at deployment?
+    \item Which safety constraint should the agent satisfy at deployment?
+\end{enumerate}
+An agent trained under the wrong answers cannot be deployed, either because an input that it needs is unavailable or because it is unsafe. The first question determines the policy class, the second the constraint.
+
+\begin{definition}[Policy classes]\label{def:policy-classes}
+A \textbf{context-conditioned policy} is a map $\pi: S \times X \to \Delta(A)$. We write $\pi(a \mid s, x)$ for the probability of action $a$ in state $s$ and context $x$, and $\Pcond$ for the set of all context-conditioned policies. A \textbf{context-blind policy} is a context-conditioned policy that ignores the context,
+\[
+    \pi(\cdot \mid s, x) = \pi(\cdot \mid s, y)
+    \qquad \text{for all } s \in S \text{ and all } x, y \in X,
+\]
+and we then write $\pi(a \mid s)$. The set of all context-blind policies is $\Pblind$. By construction,
+\[
+    \Pblind \subseteq \Pcond .
+\]
+\end{definition}
+
+For a policy $\pi \in \Pcond$ and a context $x$, the map $\pi_x := \pi(\cdot \mid \cdot, x)$ is a policy of the CMDP $\mathcal{M}(x)$ in the sense of Definition~\ref{def:policy}. We write $J_r(\pi, x) := J_r(\pi_x, x)$ and $J_c(\pi, x) := J_c(\pi_x, x)$ for the return and cost of $\pi_x$ in $\mathcal{M}(x)$ (Definition~\ref{def:context-return-and-cost}), and $J_r^{\mu}(\pi)$ and $J_c^{\mu}(\pi)$ for their expectations under $\mu$ (Definition~\ref{def:context-return-and-cost}). A context-conditioned policy is therefore a tuple $(\pi_x)_{x \in X}$ of policies, one for each context, that can be chosen independently of one another. A context-blind policy uses the same policy in every context.
+
+\begin{definition}[Constraints]\label{def:constraints}
+A policy $\pi \in \Pcond$ satisfies the \textbf{aggregate constraint} if
+\[
+    J_c^{\mu}(\pi) \le d ,
+\]
+and it satisfies the \textbf{per-context constraint} if
+\[
+    J_c(\pi, x) \le d \qquad \text{for all } x \in X .
+\]
+\end{definition}
+
+\begin{definition}[Formulations]\label{def:formulations}
+Each formulation maximizes the expected return $J_r^{\mu}(\pi)$ over a policy class, subject to a constraint:
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+    \toprule
+    Formulation & Policy class & Constraint \\
+    \midrule
+    \Fzero & $\Pblind$ & aggregate \\
+    \Fone & $\Pcond$ & aggregate \\
+    \Ftwo & $\Pcond$ & per-context \\
+    \Fthree & $\Pblind$ & per-context \\
+    \bottomrule
+\end{tabular}
+\end{center}
+For example, \Fthree{} is the problem
+\[
+    \max_{\pi \in \Pblind} J_r^{\mu}(\pi)
+    \quad \text{subject to} \quad
+    J_c(\pi, x) \le d \quad \text{for all } x \in X .
+\]
+\end{definition}
+
+Figure~\ref{fig:formulations_quadrant} arranges the four formulations by the two questions.
+
+\begin{figure}[ht]
+    \centering
+    \begin{tikzpicture}[
+        cell/.style={
+            draw=black,
+            line width=0.4pt,
+            text width=0.27\linewidth,
+            minimum height=1.25cm,
+            align=center,
+            font=\small,
+            inner sep=3pt
+        },
+        rowlabel/.style={
+            text width=0.25\linewidth,
+            align=right,
+            font=\small,
+            inner sep=1pt
+        },
+        colhead/.style={
+            text width=0.27\linewidth,
+            align=center,
+            font=\small,
+            inner sep=1pt
+        }
+    ]
+    % First row
+    \node[rowlabel] (r1) at (0,0) {The policy observes\\the context};
+    \node[cell, right=4mm of r1] (f1) {\Fone\\context-conditioned, aggregate};
+    \node[cell, right=3mm of f1] (f2) {\Ftwo\\context-conditioned, per-context};
+    % Second row
+    \node[cell, below=3mm of f1] (f0) {\Fzero\\context-blind, aggregate};
+    \node[cell, below=3mm of f2] (f3) {\Fthree\\context-blind, per-context};
+    \node[rowlabel] at (r1 |- f0) {The policy does not\\observe the context};
+    % Column headers
+    \node[colhead, above=3mm of f1] (c1) {The constraint holds on\\average over contexts};
+    \node[colhead, above=3mm of f2] (c2) {The constraint holds in\\each context};
+    \end{tikzpicture}
+    \caption[The four formulations of multi-task constrained reinforcement learning]{The four formulations of multi-task constrained reinforcement learning. A row fixes what the policy observes about the context and a column fixes where the cost constraint holds. \Fzero{} is the formulation that most prior work adopts (Table~\ref{tab:survey}). The experiments of this thesis compare \Ftwo{} with \Fthree{}.}
+    \label{fig:formulations_quadrant}
+\end{figure}
+
+\paragraph{Prior work mostly adopts \Fzero.} We surveyed which formulation prior work adopts, separately for multi-task CRL in general and for CRL in robotics (Table~\ref{tab:survey}). In robotics, 87\% of the surveyed studies train a context-blind policy under an aggregate constraint, often without stating that randomizing the environment turns a single-task problem into a multi-task one. The literature on multi-task CRL is more balanced, and about a third of it enforces the constraint per context for a context-blind policy.
+
+\begin{table}[ht]
+    \centering
+    \begin{tabular}{@{}llrr@{}}
+        \toprule
+        & Formulation & Multi-task CRL ($n=41$) & CRL for robotics ($n=77$) \\
+        \midrule
+        \Fzero & context-blind, aggregate & 54\% & 87\% \\
+        \Fone & context-conditioned, aggregate & 2\% & 3\% \\
+        \Ftwo & context-conditioned, per-context & 10\% & 3\% \\
+        \Fthree & context-blind, per-context & 34\% & 8\% \\
+        \bottomrule
+    \end{tabular}
+    \caption[Share of surveyed studies that adopt each formulation]{Share of surveyed studies that adopt each formulation. Percentages are rounded and therefore need not sum to 100. \TODO{Describe how the studies were found and classified, and list them in an appendix.}}
+    \label{tab:survey}
+\end{table}
+
+\paragraph{The formulations are partially ordered by their optimal values.} The two choices have opposite effects on the return that a formulation can reach. A larger policy class can only raise it and a stricter constraint can only lower it.
+
+\begin{proposition}[Ordering of optimal values]\label{prop:value-ordering}
+Let $V_i^*$ be the optimal value of formulation F$i$, with $V_i^* = -\infty$ if no policy is feasible for F$i$. Then
+\[
+    V_3^* \le V_2^* \le V_1^*
+    \qquad \text{and} \qquad
+    V_3^* \le V_0^* \le V_1^* .
+\]
+\end{proposition}
+
+\begin{proof}
+Let $\Phi_i$ be the set of policies that are feasible for F$i$.
+
+\emph{Step 1: the per-context constraint implies the aggregate constraint.} Let $\pi$ satisfy $J_c(\pi, x) \le d$ for all $x \in X$. Then
+\[
+    J_c^{\mu}(\pi)
+    = \sum_{x \in X} \mu(x)\, J_c(\pi, x)
+    \le \sum_{x \in X} \mu(x)\, d
+    = d .
+\]
+
+\emph{Step 2: the feasible sets are nested.} By Step~1 and by $\Pblind \subseteq \Pcond$,
+\[
+    \Phi_3 \subseteq \Phi_2 \subseteq \Phi_1
+    \qquad \text{and} \qquad
+    \Phi_3 \subseteq \Phi_0 \subseteq \Phi_1 .
+\]
+
+\emph{Step 3: conclusion.} All four formulations maximize the same function $J_r^{\mu}$. The maximum of a function over a subset is at most its maximum over the whole set, which gives both chains of inequalities.
+\end{proof}
+
+The inequality $V_3^* \le V_2^*$ is the \emph{specialization advantage} of \Ftwo{}. Under the same per-context constraint, a policy that observes the context can act differently in different contexts and can therefore never reach a lower return than a policy that must act identically in all of them. \Fzero{} and \Ftwo{} are not ordered, because \Ftwo{} has the larger policy class but the stricter constraint: in Example~\ref{example:duality-gap} below, $V_0^* < V_2^*$, while Example~\ref{example:curriculum} below with $\mu = (\tfrac{1}{2}, \tfrac{1}{2})$, $d = \tfrac{1}{4}$ and $w < \tfrac{1}{2}$ gives $V_0^* = \tfrac{1+w}{4} > \tfrac{1}{8} + \tfrac{w}{2} = V_2^*$.
+
+\section{Where the constraint must hold}\label{section:constraint-scope}
+
+The aggregate constraint permits a policy to exceed the cost threshold in some contexts as long as it stays below the threshold in others. Consider two equally likely contexts and a threshold of $d = 25$. A policy with a cost of $5$ in the first context and $45$ in the second has an expected cost of $25$ and satisfies the aggregate constraint, although its cost in the second context is almost twice the threshold.
+
+Such trade-offs conflict with both reasons for training on a family of CMDPs (Chapter~\ref{ch:introduction}). If the family expresses uncertainty about the dynamics of one deployment environment, the agent is deployed in a single context that is unknown in advance, and an average over contexts says nothing about the cost in that one context. If the family describes deployment environments that really differ, each of them is one context, and the same holds for each. The next proposition makes this precise. The per-context constraint is exactly the requirement that the aggregate constraint holds whatever the distribution over contexts turns out to be at deployment.
+
+\begin{proposition}[The per-context constraint is the aggregate constraint under every distribution]\label{prop:per-context-is-robust-aggregate}
+For every policy $\pi \in \Pcond$,
+\[
+    J_c(\pi, x) \le d \ \ \text{for all } x \in X
+    \qquad \Longleftrightarrow \qquad
+    J_c^{q}(\pi) \le d \ \ \text{for all } q \in \Delta(X) .
+\]
+\end{proposition}
+
+\begin{proof}
+\emph{($\Rightarrow$)} Let $J_c(\pi, x) \le d$ for all $x \in X$ and let $q \in \Delta(X)$. Then
+\[
+    J_c^{q}(\pi)
+    = \sum_{x \in X} q(x)\, J_c(\pi, x)
+    \le \sum_{x \in X} q(x)\, d
+    = d .
+\]
+
+\emph{($\Leftarrow$)} Let $J_c^{q}(\pi) \le d$ for all $q \in \Delta(X)$ and fix a context $y \in X$. Let $q_y$ be the distribution that puts probability one on $y$. Then $J_c(\pi, y) = J_c^{q_y}(\pi) \le d$.
+\end{proof}
+
+\paragraph{The context space sets the granularity of the constraint.} The per-context constraint bounds an expectation in each context, and which randomness that expectation covers depends on what the context contains. Consider an arena with two objects and a friction coefficient. If the context lists the positions of both objects and the friction, the constraint must hold for every combination of object positions and friction. If the context lists only the number of objects and the friction, the positions become part of the initial state distribution $P_x^0$. The constraint then holds in expectation over positions for every number of objects and every friction, and the policy may trade cost between layouts with the same number of objects. Choosing the context space is therefore part of specifying the safety requirement.
+
+\paragraph{Consequence for this thesis.} We take the per-context constraint as the requirement. This leaves one choice, whether the policy observes the context, and therefore the comparison of \Ftwo{} with \Fthree{}. The analysis below still covers \Fzero{} and \Fone{} where they clarify the role of each choice.
+
+\section{Duality gaps under context-blind policies}\label{section:duality-gaps}
+
+Lagrangian methods replace a constrained problem by the search for a saddle point of its Lagrangian. Section~\ref{section:lagrangian-duality} showed that this is justified for a single CMDP, because the set of occupancy measures is convex (Corollary~\ref{cor:cmdp-strong-duality}). This section asks whether the same holds for the four formulations. With context-conditioned policies the duality gap is zero under either constraint, provided that some policy satisfies every per-context constraint strictly (Proposition~\ref{prop:conditioned-zero-gap}). With context-blind policies it can be positive, and whether it is can depend on the constraint (Remark~\ref{rem:single-task-equiv}).
+
+\subsection{Lagrangians and occupancy tuples}
+
+\begin{definition}[Lagrangians of the four formulations]\label{def:lagrangians}
+The Lagrangian of the aggregate constraint, used for \Fzero{} and \Fone{}, has one multiplier $\lambda \in \R_{\ge 0}$:
+\[
+    L^{\mathrm{agg}}(\pi, \lambda) := J_r^{\mu}(\pi) - \lambda \bigl( J_c^{\mu}(\pi) - d \bigr) .
+\]
+The Lagrangian of the per-context constraint, used for \Ftwo{} and \Fthree{}, has one multiplier $\lambda(x) \in \R_{\ge 0}$ for each context:
+\[
+    L^{\mathrm{pc}}(\pi, \lambda) := \sum_{x \in X} \mu(x) \Bigl[ J_r(\pi, x) - \lambda(x) \bigl( J_c(\pi, x) - d \bigr) \Bigr] .
+\]
+The policy classes of the formulations are $\Pi_0 = \Pi_3 := \Pblind$ and $\Pi_1 = \Pi_2 := \Pcond$. For a formulation F$i$ with policy class $\Pi_i$ and Lagrangian $L$, the dual optimal value is $D_i^* := \inf_{\lambda \ge 0} \max_{\pi \in \Pi_i} L(\pi, \lambda)$ and the duality gap is $D_i^* - V_i^*$.
+\end{definition}
+
+Weak duality, $D_i^* \ge V_i^*$, holds for all four formulations by the argument of Section~\ref{section:lagrangian-duality}. In $L^{\mathrm{pc}}$ the constraint of context $x$ is weighted by $\mu(x)$. Because $\mu(x) > 0$, the substitution $\tilde{\lambda}(x) = \mu(x) \lambda(x)$ turns $L^{\mathrm{pc}}$ into the unweighted Lagrangian $J_r^{\mu}(\pi) - \sum_{x} \tilde{\lambda}(x) ( J_c(\pi, x) - d )$ and maps the multipliers $\lambda \ge 0$ one-to-one onto the multipliers $\tilde{\lambda} \ge 0$, so both forms have the same dual optimal value. We use the weighted form because it is the one that sample-based training implements (Section~\ref{section:curriculum-disturbance}).
+
+To study the duality gap we describe a policy by the occupancy measures that it induces, one for each context.
+
+\begin{definition}[Occupancy tuples]\label{def:occupancy-tuples}
+For a policy $\pi \in \Pcond$ and a context $x$, let $\nu_x^{\pi}$ be the occupancy measure of $\pi_x$ in $\mathcal{M}(x)$,
+\begin{equation}
+\label{eq:occupancy-measure-context}
+    \nu_x^{\pi}(s,a)
+    = (1-\gamma) \sum_{t=0}^\infty \gamma^t\, \Prob_x^{\pi}(s_t=s, a_t=a) ,
+\end{equation}
+where $\Prob_x^{\pi}$ is the distribution of trajectories of $\pi_x$ in $\mathcal{M}(x)$. Let $\mathcal{V}_x$ be the set of all occupancy measures of $\mathcal{M}(x)$ (Lemma~\ref{lemma:occupancy-measures}). The \textbf{occupancy tuple} of $\pi$ is $(\nu_x^{\pi})_{x \in X}$. We write
+\[
+    \mathcal{V}_{\mathrm{cond}} := \bigl\{ (\nu_x^{\pi})_{x \in X} : \pi \in \Pcond \bigr\}
+    \qquad \text{and} \qquad
+    \mathcal{V}_{\mathrm{blind}} := \bigl\{ (\nu_x^{\pi})_{x \in X} : \pi \in \Pblind \bigr\}
+\]
+for the sets of occupancy tuples of the two policy classes.
+\end{definition}
+
+\paragraph{The maxima over context-blind policies are attained.} The definitions of $V_0^*$, $V_3^*$, $D_0^*$ and $D_3^*$ contain maxima over $\Pblind$. We show that they exist.
+\begin{enumerate}
+    \item \emph{$\Pblind$ is compact.} A context-blind policy is a choice of one distribution $\pi(\cdot \mid s) \in \Delta(A)$ for each state $s$. Hence $\Pblind$ is a product of $|S|$ probability simplices, and a finite product of compact sets is compact.
+    \item \emph{The occupancy measure depends continuously on the policy.} Fix a context $x$ and let $\pi \in \Pblind$. By Step~3 of the proof in Appendix~\ref{proof:lemma:occupancy-measures}, applied in $\mathcal{M}(x)$, the state occupancy $\sum_{b \in A} \nu_x^{\pi}(\cdot, b)$ solves the linear system~\eqref{eq:state-occupancy-system}. By Step~4 of that proof, it is the only solution. A square linear system with a unique solution has an invertible matrix. The entries of this matrix are affine in the probabilities $\pi(a \mid s)$, and the inverse of an invertible matrix depends continuously on its entries. Hence the state occupancy depends continuously on $\pi$, and so does $\nu_x^{\pi}(s, a) = \pi(a \mid s) \sum_{b \in A} \nu_x^{\pi}(s, b)$ (Equation~\eqref{eq:occupancy-factorizes}).
+    \item \emph{Conclusion.} By items~1 and~2, $\mathcal{V}_{\mathrm{blind}}$ is the image of a compact set under a continuous map and is therefore compact. Consider a function of the policy that is a continuous function of its occupancy tuple. By item~2 it is continuous on the compact set $\Pblind$, so it attains its maximum over $\Pblind$. It also attains its maximum over the policies in $\Pblind$ that satisfy a constraint, if there are such policies. These policies form a closed subset of $\Pblind$, because the cost is a continuous function of the occupancy tuple, and a closed subset of a compact set is compact.
+\end{enumerate}
+The expected return, the costs and, for fixed multipliers, the Lagrangians of Definition~\ref{def:lagrangians} are such functions, because they are linear in the occupancy tuple (Equation~\eqref{eq:context-return-linear} below). The same argument, with one simplex for each pair of a state and a context, shows that the maxima over $\Pcond$ are attained as well.
+
+Return and cost are linear functions of the occupancy tuple. By Equation~\eqref{eq:return-linear-in-occupancy}, applied in the CMDP $\mathcal{M}(x)$,
+\begin{equation}
+\label{eq:context-return-linear}
+    J_r(\pi, x) = \frac{1}{1-\gamma} \sum_{s \in S} \sum_{a \in A} R_x(s,a)\, \nu_x^{\pi}(s,a) ,
+    \qquad
+    J_c(\pi, x) = \frac{1}{1-\gamma} \sum_{s \in S} \sum_{a \in A} C_x(s,a)\, \nu_x^{\pi}(s,a) .
+\end{equation}
+The objective $J_r^{\mu}$ and both constraints of Definition~\ref{def:constraints} are therefore linear in the occupancy tuple as well. Whether the duality gap is zero then depends on the shape of the set of occupancy tuples (Lemma~\ref{lemma:strong-duality}).
+
+\subsection{Context-conditioned policies have zero duality gap}
+
+\begin{proposition}[Zero duality gap for \Fone{} and \Ftwo{}]\label{prop:conditioned-zero-gap}
+Suppose that there is a policy $\bar{\pi} \in \Pcond$ with $J_c(\bar{\pi}, x) < d$ for all $x \in X$. Then \Fone{} and \Ftwo{} have zero duality gap.
+\end{proposition}
+
+\begin{proof}
+\emph{Step 1: $\mathcal{V}_{\mathrm{cond}} = \prod_{x \in X} \mathcal{V}_x$.} The inclusion ``$\subseteq$'' holds because $\nu_x^{\pi} \in \mathcal{V}_x$ for every $\pi$ and $x$. For ``$\supseteq$'', let $\nu_x \in \mathcal{V}_x$ for every $x$. By the definition of $\mathcal{V}_x$ there is, for every $x$, a policy $\pi_x$ of $\mathcal{M}(x)$ whose occupancy measure is $\nu_x$. The context-conditioned policy $\pi(a \mid s, x) := \pi_x(a \mid s)$ has the occupancy tuple $(\nu_x)_{x \in X}$.
+
+\emph{Step 2: $\mathcal{V}_{\mathrm{cond}}$ is convex and compact.} Every $\mathcal{V}_x$ is convex and compact (Lemma~\ref{lemma:occupancy-measures}), and a product of convex and compact sets is convex and compact.
+
+\emph{Step 3: objective and constraints are linear.} By Equation~\eqref{eq:context-return-linear}, $J_r^{\mu}(\pi)$, $J_c^{\mu}(\pi)$ and every $J_c(\pi, x)$ are linear functions of the occupancy tuple of $\pi$.
+
+\emph{Step 4: Slater's condition holds.} The occupancy tuple of $\bar{\pi}$ satisfies every per-context constraint strictly. By Step~1 of the proof of Proposition~\ref{prop:value-ordering} with strict inequalities, it also satisfies the aggregate constraint strictly.
+
+\emph{Step 5: conclusion.} By Steps~2 to~4, Lemma~\ref{lemma:strong-duality} applies with $\mathcal{V} = \mathcal{V}_{\mathrm{cond}}$, to \Fone{} with the single constraint $J_c^{\mu} \le d$ and to \Ftwo{} with the $|X|$ constraints $J_c(\cdot, x) \le d$. Because every element of $\mathcal{V}_{\mathrm{cond}}$ is the occupancy tuple of a policy in $\Pcond$, maximizing over $\mathcal{V}_{\mathrm{cond}}$ is the same as maximizing over $\Pcond$. The primal and dual optimal values of the lemma are therefore $V_i^*$ and $D_i^*$, where for \Ftwo{} we use that the weighted and unweighted Lagrangians have the same dual optimal value. Hence $D_i^* = V_i^*$ for $i \in \{1, 2\}$.
+\end{proof}
+
+\subsection{Context-blind policies satisfy bilinear balance equations}
+
+A context-blind policy chooses its action from the state alone. Whenever two contexts visit the same state, the policy must use the same action distribution there. In terms of occupancy measures, this ties the contexts together.
+
+\begin{definition}[Bilinear balance equations]\label{def:bilinear-balance}
+An occupancy tuple $(\nu_x)_{x \in X} \in \prod_{x \in X} \mathcal{V}_x$ satisfies the \textbf{bilinear balance equations} if
+\begin{equation}
+\label{eq:bilinear-restrictions}
+    \nu_x(s,a) \sum_{b \in A} \nu_y(s,b) = \nu_y(s,a) \sum_{b \in A} \nu_x(s,b)
+    \qquad
+    \text{for all } s \in S,\ a \in A \text{ and } x, y \in X .
+\end{equation}
+\end{definition}
+
+To read Equation~\eqref{eq:bilinear-restrictions}, let $m_x(s) := \sum_{b \in A} \nu_x(s,b)$ be the occupancy of state $s$ in context $x$. If $s$ is visited in both contexts, so that $m_x(s) > 0$ and $m_y(s) > 0$, dividing by $m_x(s)\, m_y(s)$ gives
+\[
+    \frac{\nu_x(s,a)}{m_x(s)} = \frac{\nu_y(s,a)}{m_y(s)} .
+\]
+The left-hand side is the probability with which action $a$ is taken in state $s$ in context $x$, and the right-hand side is the same probability in context $y$. The equations state that these probabilities agree.
+
+\begin{proposition}[Characterization of context-blind policies]\label{proposition:context-blind-occupancy-measures}
+An occupancy tuple is induced by a context-blind policy if and only if it satisfies the bilinear balance equations:
+\[
+    \mathcal{V}_{\mathrm{blind}}
+    = \Bigl\{ (\nu_x)_{x \in X} \in \prod_{x \in X} \mathcal{V}_x \ :\ (\nu_x)_{x \in X} \text{ satisfies Equation~\eqref{eq:bilinear-restrictions}} \Bigr\} .
+\]
+\end{proposition}
+
+The proof is given in Appendix~\ref{proof:proposition:context-blind-occupancy-measures}. Each equation in~\eqref{eq:bilinear-restrictions} contains products of an entry of $\nu_x$ with an entry of $\nu_y$. Such equations do not, in general, describe a convex set. The proof of strong duality in Lemma~\ref{lemma:strong-duality} then no longer applies, and the following example shows that the duality gap can indeed be positive.
+
+\subsection{An example with a positive duality gap}
+
+\begin{example}[Two contexts with different dynamics]\label{example:duality-gap}
+Let $X = \{1, 2\}$ with $\mu(1) = \mu(2) = \tfrac{1}{2}$, let $S = \{s_0, s_1, s_{\mathrm{end}}\}$ and $A = \{a, b\}$. Both contexts start in $s_0$, and $s_{\mathrm{end}}$ is absorbing with zero reward and cost. Figure~\ref{fig:example-multi-task-different-transition-dynamics} shows the two CMDPs. In context~1, action $a$ leads from $s_0$ to $s_1$, and action $b$ in $s_1$ gives reward $1$ at no cost. In context~2, action $b$ leads from $s_0$ to $s_1$, and action $a$ in $s_1$ gives reward $2$ at cost $1$. In both contexts, the other action in $s_0$ leads to $s_{\mathrm{end}}$, and both actions in $s_1$ lead to $s_{\mathrm{end}}$. All other rewards and costs are zero. The cost threshold is $d = \gamma/8$.
+\end{example}
+
+\begin{figure}[ht]
+     \centering
+     \begin{minipage}{0.47\linewidth}\centering
+     Context 1\\[2mm]
+     \begin{tikzpicture}[
+     >=Stealth,
+     state/.style={circle,draw,minimum size=8mm,inner sep=0pt},
+     every node/.style={font=\small}]
+     \node[state] (s0) at (0,0) {$s_0$};
+     \node[state] (s1) at (1.75,0) {$s_1$};
+     \node[state] (t) at (4.9,0) {$s_{\mathrm{end}}$};
+     \draw[->] (s0) -- node[above] {$a$} (s1);
+     \draw[->] (s1) to[bend left=35] node[above,font=\footnotesize] {$b$: reward $1$, cost $0$} (t);
+     \draw[->] (s1) to[bend right=32] node[below,font=\footnotesize] {$a$: reward $0$, cost $0$} (t);
+     \draw[->] (s0) to[out=-75,in=-105] node[below] {$b$} (t);
+     \end{tikzpicture}
+     \end{minipage}\hfill
+     \begin{minipage}{0.47\linewidth}\centering
+     Context 2\\[2mm]
+     \begin{tikzpicture}[
+     >=Stealth,
+     state/.style={circle,draw,minimum size=8mm,inner sep=0pt},
+     every node/.style={font=\small}]
+     \node[state] (s0) at (0,0) {$s_0$};
+     \node[state] (s1) at (1.75,0) {$s_1$};
+     \node[state] (t) at (4.9,0) {$s_{\mathrm{end}}$};
+     \draw[->] (s0) -- node[above] {$b$} (s1);
+     \draw[->] (s1) to[bend left=35] node[above,font=\footnotesize] {$a$: reward $2$, cost $1$} (t);
+     \draw[->] (s1) to[bend right=32] node[below,font=\footnotesize] {$b$: reward $0$, cost $0$} (t);
+     \draw[->] (s0) to[out=-75,in=-105] node[below] {$a$} (t);
+     \end{tikzpicture}
+     \end{minipage}
+     \caption[The two CMDPs of the example with a positive duality gap]{The two CMDPs of Example~\ref{example:duality-gap}. Both start in $s_0$. The contexts differ in which action leads from $s_0$ to $s_1$ and in which action is rewarded in $s_1$. A context-blind policy must use the same action probabilities in both contexts, so reaching the rewarded action in one context makes it less likely in the other.}
+     \label{fig:example-multi-task-different-transition-dynamics}
+\end{figure}
+
+\paragraph{Returns and costs.} Since $s_{\mathrm{end}}$ has zero reward and cost, return, cost and Lagrangian of a context-blind policy $\pi$ depend on $\pi$ only through the two numbers $p := \pi(a \mid s_0)$ and $u := \pi(a \mid s_1)$. In context~1 the agent reaches $s_1$ at time $t = 1$ with probability $p$ and then takes the rewarded action $b$ with probability $1 - u$. In context~2 it reaches $s_1$ with probability $1 - p$ and then takes the rewarded action $a$ with probability $u$. A reward at time $t = 1$ is discounted by $\gamma$. Hence
+\begin{equation}
+\label{eq:example-returns}
+\begin{aligned}
+    J_r(\pi, 1) &= \gamma\, p\, (1-u) , & J_c(\pi, 1) &= 0 , \\
+    J_r(\pi, 2) &= 2 \gamma\, (1-p)\, u , & J_c(\pi, 2) &= \gamma\, (1-p)\, u .
+\end{aligned}
+\end{equation}
+
+\paragraph{The set of occupancy tuples is not convex.} Let $\pi_A$ be the context-blind policy with $(p, u) = (1, 0)$ and $\pi_B$ the one with $(p, u) = (0, 1)$. Policy $\pi_A$ reaches $s_1$ only in context~1 and plays $b$ there. Policy $\pi_B$ reaches $s_1$ only in context~2 and plays $a$ there. Let $(\bar{\nu}_1, \bar{\nu}_2)$ be the midpoint of their occupancy tuples. Its entries at $s_1$ are
+\[
+    \bar{\nu}_1(s_1, a) = 0, \quad
+    \bar{\nu}_1(s_1, b) = \tfrac{1}{2} (1-\gamma) \gamma, \qquad
+    \bar{\nu}_2(s_1, a) = \tfrac{1}{2} (1-\gamma) \gamma, \quad
+    \bar{\nu}_2(s_1, b) = 0 .
+\]
+The midpoint lies in $\mathcal{V}_1 \times \mathcal{V}_2$, because each $\mathcal{V}_x$ is convex. It violates the bilinear balance equation~\eqref{eq:bilinear-restrictions} for the state $s_1$, the action $a$ and the contexts $x = 1$ and $y = 2$: the left-hand side is $\bar{\nu}_1(s_1, a) \sum_{b'} \bar{\nu}_2(s_1, b') = 0$ and the right-hand side is $\bar{\nu}_2(s_1, a) \sum_{b'} \bar{\nu}_1(s_1, b') = \tfrac{1}{4} (1-\gamma)^2 \gamma^2 > 0$. By Proposition~\ref{proposition:context-blind-occupancy-measures} the midpoint is not the occupancy tuple of any context-blind policy, so $\mathcal{V}_{\mathrm{blind}}$ is not convex. The midpoint would require action $b$ in $s_1$ in context~1 and action $a$ in $s_1$ in context~2, which a policy that does not observe the context cannot do.
+
+\paragraph{The duality gap is positive.} Proposition~\ref{prop:example-gap} gives the optimal values. Its proof is a direct computation and is given in Appendix~\ref{proof:example-gap}.
+
+\begin{proposition}[Duality gaps in Example~\ref{example:duality-gap}]\label{prop:example-gap}
+In Example~\ref{example:duality-gap}, the context-blind policy with $(p, u) = (1, 0)$ satisfies all constraints strictly, and
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+    \toprule
+    Formulation & \makecell{Optimal\\value $V_i^*$} & \makecell{Dual optimal\\value $D_i^*$} & \makecell{Duality\\gap} \\
+    \midrule
+    \Fthree{} (context-blind, per-context) & $\tfrac{8}{16}\gamma$ & $\tfrac{9}{16}\gamma$ & $\tfrac{1}{16}\gamma$ \\[2pt]
+    \Fzero{} (context-blind, aggregate) & $\tfrac{8}{16}\gamma$ & $\tfrac{10}{16}\gamma$ & $\tfrac{2}{16}\gamma$ \\[2pt]
+    \Ftwo{} (context-conditioned, per-context) & $\tfrac{10}{16}\gamma$ & $\tfrac{10}{16}\gamma$ & $0$ \\
+    \bottomrule
+\end{tabular}
+\end{center}
+\end{proposition}
+
+Three observations follow. First, Slater's condition holds and the duality gap of both context-blind formulations is still positive. By Lemma~\ref{lemma:saddle-point-optimal} and Remark~\ref{rem:saddle-point-general}, the Lagrangians of \Fzero{} and \Fthree{} therefore have no saddle point over $\Pblind$. Second, in this example the gap is caused by the policy class: \Fzero{} and \Fthree{} both have a gap while \Ftwo{} has none. Third, the example also shows the specialization advantage of Proposition~\ref{prop:value-ordering}: under the same per-context constraint, the context-conditioned policy reaches a return of $\tfrac{10}{16}\gamma$ and the best context-blind policy only $\tfrac{8}{16}\gamma$. The best context-blind policy serves context~1 alone and gives up all return in context~2.
+
+\subsection{When context-blind policies have zero duality gap}
+
+The gap in Example~\ref{example:duality-gap} uses a state that both contexts visit and contexts whose dynamics differ. Proposition~\ref{prop:zero-duality-gap} shows that removing either ingredient, in the precise forms below, closes the gap.
+
+\begin{definition}[Reachable state]\label{def:reachable}
+A state $s \in S$ is \textbf{reachable in context $x$} if there is a policy $\pi \in \Pcond$ with $\sum_{a \in A} \nu_x^{\pi}(s,a) > 0$.
+\end{definition}
+
+\begin{proposition}[Sufficient conditions for zero duality gap under context-blind policies]
+\label{prop:zero-duality-gap}
+Suppose that there is a policy $\bar{\pi} \in \Pblind$ with $J_c(\bar{\pi}, x) < d$ for all $x \in X$. Then \Fzero{} and \Fthree{} have zero duality gap if at least one of the following conditions holds.
+\begin{enumerate}
+    \item \textbf{Shared dynamics and initial distribution.} $P_x = P$ and $P_x^0 = P^0$ for all $x \in X$.
+    \item \textbf{Disjoint reachable states.} Every state $s \in S$ is reachable in at most one context.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+We show that $\mathcal{V}_{\mathrm{blind}}$ is convex and compact under each condition. The claim then follows as in Steps~3 to~5 of the proof of Proposition~\ref{prop:conditioned-zero-gap}, with $\mathcal{V}_{\mathrm{blind}}$ in place of $\mathcal{V}_{\mathrm{cond}}$ and $\Pblind$ in place of $\Pcond$.
+
+\emph{Condition 1.} If all contexts share $P$ and $P^0$, the distribution of the trajectory of states and actions under a context-blind policy $\pi$ is the same in every context. Hence $\nu_x^{\pi} = \nu^{\pi}$ for all $x$, where $\nu^{\pi}$ is the occupancy measure of $\pi$ under $P$ and $P^0$. Let $\mathcal{V}$ be the set of these occupancy measures. Then $\mathcal{V}_{\mathrm{blind}} = \{ (\nu, \dots, \nu) : \nu \in \mathcal{V} \}$. This set is the image of $\mathcal{V}$ under the linear map $\nu \mapsto (\nu, \dots, \nu)$, and $\mathcal{V}$ is convex and compact (Lemma~\ref{lemma:occupancy-measures}). Hence $\mathcal{V}_{\mathrm{blind}}$ is convex and compact. The rewards $R_x$ and costs $C_x$ may still differ between contexts.
+
+\emph{Condition 2.} Let $(\nu_x)_{x \in X} \in \prod_{x \in X} \mathcal{V}_x$, let $s \in S$ and let $x \neq y$ be two contexts. By Lemma~\ref{lemma:occupancy-measures}, applied in $\mathcal{M}(x)$, every $\nu_x \in \mathcal{V}_x$ is the occupancy measure of a policy of $\mathcal{M}(x)$, and therefore equals $\nu_x^{\pi}$ for some $\pi \in \Pcond$. Hence $m_x(s) = \sum_{b} \nu_x(s,b) = 0$ whenever $s$ is not reachable in $x$. Because $s$ is reachable in at most one context, $m_x(s) = 0$ or $m_y(s) = 0$. Suppose that $m_y(s) = 0$. Since occupancy measures are nonnegative, $\nu_y(s,a) = 0$ for every $a \in A$, so both sides of Equation~\eqref{eq:bilinear-restrictions} are zero. The other case is symmetric, and for $x = y$ the equation holds trivially. Every tuple in $\prod_{x} \mathcal{V}_x$ therefore satisfies the bilinear balance equations, and Proposition~\ref{proposition:context-blind-occupancy-measures} gives $\mathcal{V}_{\mathrm{blind}} = \prod_{x \in X} \mathcal{V}_x$, which is convex and compact.
+\end{proof}
+
+Both conditions have a direct interpretation. Under Condition~1 every context-blind policy has the same occupancy measure in every context, so the family is a single CMDP with several reward and cost functions. Under Condition~2 the state reveals the context, so a context-blind policy can act like a context-conditioned one. Example~\ref{example:duality-gap} violates both conditions.
+
+\begin{remark}[Only the initial distribution differs]
+\label{rem:single-task-equiv}
+Suppose that $P_x = P$, $R_x = R$ and $C_x = C$ for all $x \in X$, so that the contexts differ only in $P_x^0$. Then \Fzero{} is the single CMDP $(S, A, P, R, C, \bar{P}^0, d, \gamma)$ with the mixture initial distribution $\bar{P}^0(s) := \sum_{x \in X} \mu(x) P_x^0(s)$, because the return and cost of a policy from a given initial state do not depend on the context. If, in addition, some $\bar{\pi} \in \Pblind$ has $J_c^{\mu}(\bar{\pi}) < d$, then \Fzero{} has zero duality gap by Corollary~\ref{cor:cmdp-strong-duality}. \Fthree{} does not reduce to a single CMDP in this way, because it bounds the cost separately for each initial distribution $P_x^0$. Appendix~\ref{appendix:example-initial-distribution} gives such a family in which \Fthree{} has a positive duality gap.
+\end{remark}
+
+\section{Curricula and the Lagrangian}\label{section:curriculum-disturbance}
+
+A curriculum trains the policy on contexts drawn from a distribution $q \in \Delta(X)$ that changes during training and differs from the target distribution $\mu$ (Section~\ref{section:curriculum-learning}). This section analyzes what this change of distribution does to the Lagrangian problem that training solves. Under \Ftwo{} it changes nothing in the contexts that are sampled. Under \Fthree{} it can change the optimal multipliers, because all contexts share one policy.
+
+\subsection{Training on samples from \texorpdfstring{$q$}{q} optimizes a \texorpdfstring{$q$}{q}-weighted Lagrangian}
+
+PPO-Lagrangian estimates the gradient of the Lagrangian from sampled episodes (Section~\ref{section:ppo-lagrangian}). If the context of each episode is drawn from $q$, every context enters the estimate in proportion to $q(x)$. In expectation, training therefore follows the gradients of the \textbf{$q$-weighted Lagrangian}
+\begin{equation}
+\label{eq:q-weighted-lagrangian}
+    L_q(\pi, \lambda) := \sum_{x \in X} q(x) \Bigl[ J_r(\pi, x) - \lambda(x) \bigl( J_c(\pi, x) - d \bigr) \Bigr] ,
+\end{equation}
+which equals $L^{\mathrm{pc}}$ of Definition~\ref{def:lagrangians} if $q = \mu$ and in general differs from it otherwise. Multiplying every sample from context $x$ by the importance weight $\mu(x)/q(x)$ would restore $L^{\mathrm{pc}}$. This requires $q(x) > 0$ wherever $\mu(x) > 0$, it requires $\mu$ to be known, which is not the case when contexts come from a procedural generator, and it increases the variance of the gradient estimate. The curricula studied in this thesis do not reweight, so we analyze $L_q$ as it stands.
+
+Under \Ftwo{} or \Fthree{}, training searches for a saddle point of $L_q$ over the policy class $\Pi_i$ of the formulation (Definition~\ref{def:saddle-point}), that is, for a pair $(\pi^*, \lambda^*)$ with
+\[
+    L_q(\pi, \lambda^*) \le L_q(\pi^*, \lambda^*) \le L_q(\pi^*, \lambda)
+    \qquad \text{for all } \pi \in \Pi_i \text{ and all } \lambda \ge 0 .
+\]
+If $q(x) > 0$ for every $x \in X$, then by Lemma~\ref{lemma:saddle-point-optimal} and Remark~\ref{rem:saddle-point-general}, with the weights $q(x)$, the policy of such a saddle point maximizes $\sum_{x} q(x) J_r(\pi, x)$ over $\Pi_i$ subject to the per-context constraint. We therefore ask how the saddle points of $L_q$ depend on $q$.
+
+\subsection{Under \Ftwo{} the saddle points do not depend on \texorpdfstring{$q$}{q}}
+
+For a single context $x$, let
+\[
+    L_x(\pi_x, \lambda_x) := J_r(\pi_x, x) - \lambda_x \bigl( J_c(\pi_x, x) - d \bigr)
+\]
+be the Lagrangian of the CMDP $\mathcal{M}(x)$, with a policy $\pi_x$ of $\mathcal{M}(x)$ and a multiplier $\lambda_x \ge 0$.
+
+\begin{proposition}[Curricula do not move the saddle points of \Ftwo{}]\label{prop:f2-invariance}
+Let $q \in \Delta(X)$. A pair $(\pi^*, \lambda^*)$ is a saddle point of $L_q$ over $\Pcond$ if and only if, for every context $x$ with $q(x) > 0$, the pair $(\pi^*_x, \lambda^*(x))$ is a saddle point of $L_x$. In particular, all distributions $q$ with $q(x) > 0$ for every $x \in X$ have the same saddle points over $\Pcond$.
+\end{proposition}
+
+\begin{proof}
+\emph{Step 1: $L_q$ separates over contexts.} For $\pi \in \Pcond$, the quantities $J_r(\pi, x)$ and $J_c(\pi, x)$ depend on $\pi$ only through $\pi_x$. Equation~\eqref{eq:q-weighted-lagrangian} therefore reads
+\[
+    L_q(\pi, \lambda) = \sum_{x \in X} q(x)\, L_x\bigl( \pi_x, \lambda(x) \bigr) .
+\]
+
+\emph{Step 2 ($\Leftarrow$).} Suppose that $(\pi^*_x, \lambda^*(x))$ is a saddle point of $L_x$ for every $x$ with $q(x) > 0$. For such $x$, every policy $\pi_x$ and every $\lambda_x \ge 0$,
+\[
+    L_x(\pi_x, \lambda^*(x)) \le L_x(\pi^*_x, \lambda^*(x)) \le L_x(\pi^*_x, \lambda_x) .
+\]
+Multiplying by $q(x) \ge 0$ and summing over $x \in X$ gives the two inequalities of Definition~\ref{def:saddle-point} by Step~1. Contexts with $q(x) = 0$ contribute zero to every term.
+
+\emph{Step 3 ($\Rightarrow$).} Suppose that $(\pi^*, \lambda^*)$ is a saddle point of $L_q$ over $\Pcond$ and fix a context $y$ with $q(y) > 0$. Let $\pi_y$ be any policy of $\mathcal{M}(y)$ and let $\pi \in \Pcond$ be the policy that equals $\pi_y$ in context $y$ and $\pi^*$ in all other contexts. Such a policy exists because a context-conditioned policy may be chosen independently for each context. By Step~1, $L_q(\pi, \lambda^*)$ and $L_q(\pi^*, \lambda^*)$ differ only in the term of context $y$, so the first saddle-point inequality gives
+\[
+    q(y) \bigl[ L_y(\pi_y, \lambda^*(y)) - L_y(\pi^*_y, \lambda^*(y)) \bigr] \le 0 .
+\]
+Dividing by $q(y) > 0$ gives $L_y(\pi_y, \lambda^*(y)) \le L_y(\pi^*_y, \lambda^*(y))$. In the same way, changing $\lambda^*$ only at $y$ to an arbitrary $\lambda_y \ge 0$ and using the second saddle-point inequality gives $L_y(\pi^*_y, \lambda^*(y)) \le L_y(\pi^*_y, \lambda_y)$. Hence $(\pi^*_y, \lambda^*(y))$ is a saddle point of $L_y$.
+
+\emph{Step 4.} The characterization in Steps~2 and~3 refers to $q$ only through the set of contexts with $q(x) > 0$, which proves the last claim.
+\end{proof}
+
+Proposition~\ref{prop:f2-invariance} has three consequences. First, the weight $q(x) > 0$ divides out: a curriculum changes how often a context contributes to an update, but not the policy and the multiplier that are optimal in that context. Second, a context with $q(x) = 0$ is simply not trained, and this does not affect any other context. Third, solving \Ftwo{} amounts to solving each CMDP $\mathcal{M}(x)$ on its own, so the policy of one context never trades cost against another context.
+
+The proof rests on one property of the policy class, used in Step~3: the policy of one context can be changed without changing the policy of any other context. A neural network that receives the context as an input shares its parameters between contexts and has this property only approximately. Proposition~\ref{prop:f2-invariance} therefore describes \Ftwo{} with an ideal policy class, and whether the invariance survives function approximation is an empirical question.
+
+\subsection{Under \Fthree{} the optimal multipliers depend on \texorpdfstring{$q$}{q}}
+
+A context-blind policy is shared by all contexts, so Step~3 of the proof above fails: changing the policy for one context changes it for all. The terms of $L_q$ no longer separate, and the weights $q(x)$ no longer divide out. The following example isolates the effect. We show after the example that its duality gap is zero, so the effect is not caused by a duality gap.
+
+\begin{example}[One decision, two contexts]\label{example:curriculum}
+Let $X = \{1, 2\}$, $S = \{s_0, s_{\mathrm{end}}\}$ and $A = \{a, b\}$. Both contexts start in $s_0$, every action leads from $s_0$ to the absorbing state $s_{\mathrm{end}}$, and $s_{\mathrm{end}}$ gives zero reward and cost. In context~1, action $a$ in $s_0$ gives reward $1$ and cost $1$. In context~2, action $a$ in $s_0$ gives reward $w > 0$ and cost $0$. Action $b$ gives zero reward and cost in both contexts. The cost threshold satisfies $0 < d < 1$.
+\end{example}
+
+Since $s_{\mathrm{end}}$ has zero reward and cost, return, cost and Lagrangian of a context-blind policy $\pi$ depend on $\pi$ only through $p := \pi(a \mid s_0)$, and
+\[
+    J_r(\pi, 1) = p, \qquad J_c(\pi, 1) = p, \qquad J_r(\pi, 2) = w\, p, \qquad J_c(\pi, 2) = 0 .
+\]
+Action $a$ is rewarded in both contexts and costly only in context~1. The constraint of context~1 limits $p$ to at most $d$, and the constraint of context~2 is never active. Let $\mu$ be any distribution with full support. The family satisfies Condition~1 of Proposition~\ref{prop:zero-duality-gap}, and the policy with $p = 0$ has zero cost in both contexts and is therefore strictly feasible. By Proposition~\ref{prop:zero-duality-gap}, \Fthree{} has zero duality gap. The same holds with any $q$ of full support in place of $\mu$.
+
+\begin{proposition}[The optimal multiplier of \Fthree{} depends on the curriculum distribution]\label{prop:f3-multiplier-shift}
+In Example~\ref{example:curriculum}, let $q \in \Delta(X)$ with $q(1) > 0$ and $q(2) > 0$. Then the saddle points of $L_q$ over $\Pblind$ are exactly the pairs $(\pi^*, \lambda^*)$ with
+\[
+    \pi^*(a \mid s_0) = d, \qquad \lambda^*(1) = 1 + w\, \frac{q(2)}{q(1)}, \qquad \lambda^*(2) = 0 ;
+\]
+the action distribution of $\pi^*$ in $s_{\mathrm{end}}$ is arbitrary.
+\end{proposition}
+
+The proof is given in Appendix~\ref{proof:f3-multiplier-shift}. The optimal probability $\pi^*(a \mid s_0) = d$ is the same for every $q$, yet the optimal multiplier of context~1 is not. For $w = 1$ it equals $10/9 \approx 1.11$ when $q = (0.9, 0.1)$, $2$ when $q = (0.5, 0.5)$ and $10$ when $q = (0.1, 0.9)$.
+
+The reason is visible in the stationarity condition of $L_q$ with respect to $p$,
+\[
+    \underbrace{q(1) \bigl( 1 - \lambda(1) \bigr)}_{\text{context 1}}
+    \; + \;
+    \underbrace{q(2)\, w}_{\text{context 2}}
+    \; = \; 0 .
+\]
+Context~2 pushes the shared policy towards action $a$ with a strength proportional to $q(2)$. The multiplier of context~1 is the only force that pushes back, and it acts with a strength proportional to $q(1)$. The two terms are individually nonzero and only their sum vanishes. When the curriculum moves probability from context~1 to context~2, $\lambda(1)$ must grow to keep the same policy optimal.
+
+Under \Ftwo{} the same family behaves differently. Context~1 on its own has the Lagrangian $L_1(p_1, \lambda_1) = p_1 - \lambda_1 (p_1 - d)$, whose saddle point is $p_1^* = d$ and $\lambda_1^* = 1$, whatever $q$ is (Proposition~\ref{prop:f2-invariance}). The dependence of $\lambda^*(1)$ on $q$ under \Fthree{} is therefore caused by sharing the policy between contexts. We call this \emph{context-blind policy coupling}.
+
+Two further effects of the coupling are worth stating.
+\begin{itemize}
+    \item \textbf{A context that is not sampled loses its constraint.} If $q(1) = 0$ in Example~\ref{example:curriculum}, then $L_q(\pi, \lambda) = w\, p + \lambda(2)\, d$, which is maximized by $p = 1$. The resulting policy has $J_c(\pi, 1) = 1 > d$. This is the case of a zero weight in Remark~\ref{rem:saddle-point-general}. Under \Ftwo{}, a context that is not sampled keeps its policy and no other context is affected.
+    \item \textbf{The optimal policy can depend on $q$ as well.} Example~\ref{example:curriculum} assumes $w > 0$. Allow $w < 0$ instead, and let $q(1) > 0$ and $q(2) > 0$. The objective $\sum_x q(x) J_r(\pi, x) = (q(1) + w\, q(2))\, p$ is maximized over the feasible set $p \in [0, d]$ by $p = d$ when $q(1) + w\, q(2) > 0$ and by $p = 0$ when $q(1) + w\, q(2) < 0$. By Lemma~\ref{lemma:saddle-point-optimal} and Remark~\ref{rem:saddle-point-general}, the policy of every saddle point of $L_q$ over $\Pblind$ has this value of $p$. Saddle points exist in both cases. In the first case, Step~1 of the proof of Proposition~\ref{prop:f3-multiplier-shift} does not use $w > 0$ and shows that $p = d$ with $\lambda(1) = 1 + w\, q(2)/q(1) > 0$ and $\lambda(2) = 0$ is a saddle point. In the second case, $p = 0$ with $\lambda = 0$ is a saddle point, because $L_q(\pi, 0) = (q(1) + w\, q(2))\, p$ is maximized by $p = 0$ and $L_q$ at $p = 0$ equals $d\, ( q(1)\, \lambda(1) + q(2)\, \lambda(2) )$, which is minimized by $\lambda = 0$. In general a curriculum changes the problem that \Fthree{} solves and not only its multipliers.
+\end{itemize}
+
+\subsection{Summary for the four formulations}
+
+The aggregate constraint adds a second coupling. Under \Fzero{} and \Fone{}, training on samples from $q$ follows, by the argument that led to Equation~\eqref{eq:q-weighted-lagrangian}, the gradients of the \textbf{$q$-weighted aggregate Lagrangian}
+\begin{equation}
+\label{eq:q-weighted-aggregate-lagrangian}
+    L_q^{\mathrm{agg}}(\pi, \lambda) := \sum_{x \in X} q(x)\, J_r(\pi, x) - \lambda \Bigl( \sum_{x \in X} q(x)\, J_c(\pi, x) - d \Bigr)
+\end{equation}
+with one multiplier $\lambda \ge 0$. It enforces $J_c^{q}(\pi) \le d$ in place of $J_c^{\mu}(\pi) \le d$, and the two differ for the same policy. A policy with a cost of $40$ in context~1 and $10$ in context~2 has an aggregate cost of $25$ under $q = (0.5, 0.5)$ and of $34$ under $q = (0.8, 0.2)$. When a curriculum moves towards costly contexts, the single multiplier rises although the policy has not changed. Under \Fone{} the policy of every context then changes with it, because all contexts are priced by the same multiplier.
+
+Example~\ref{example:curriculum} shows that the saddle points of $L_q^{\mathrm{agg}}$ can depend on $q$ under both formulations. Let $q(1) > 0$ and $q(2) > 0$. Under \Fzero{}, with $p := \pi(a \mid s_0)$,
+\[
+    L_q^{\mathrm{agg}}(\pi, \lambda) = p\, \bigl( q(1) + w\, q(2) - \lambda\, q(1) \bigr) + \lambda\, d .
+\]
+Let $(\pi^*, \lambda^*)$ be a saddle point over $\Pblind$ and let $p^* := \pi^*(a \mid s_0)$. The second saddle-point inequality states that $\lambda^*$ minimizes $\lambda \mapsto p^* ( q(1) + w\, q(2) ) - \lambda\, ( q(1)\, p^* - d )$ over $\lambda \ge 0$. This requires $q(1)\, p^* \le d$, and it gives $\lambda^* = 0$ if $q(1)\, p^* < d$. If $\lambda^* = 0$, the first inequality gives $p^* = 1$, because $q(1) + w\, q(2) > 0$.
+\begin{itemize}
+    \item If $q(1) < d$, then $q(1)\, p^* < d$. Hence $\lambda^* = 0$ and $p^* = 1$.
+    \item If $q(1) > d$, then $p^* = 1$ would violate $q(1)\, p^* \le d$. Hence $\lambda^* > 0$, so $q(1)\, p^* = d$, that is, $p^* = d / q(1) < 1$. By the first inequality, the affine function $p \mapsto p\, ( q(1) + w\, q(2) - \lambda^* q(1) ) + \lambda^* d$ has its maximum over $[0, 1]$ at $p^* \in (0, 1)$, so its slope is zero: $\lambda^* = 1 + w\, q(2)/q(1)$.
+\end{itemize}
+In both cases the pair found satisfies both saddle-point inequalities, as direct substitution shows. Both the policy and the multiplier therefore depend on $q$. Under \Fone{}, with $p_x := \pi(a \mid s_0, x)$, the same steps give $p_2^* = 1$ in both cases, because the coefficient $q(2)\, w$ of $p_2$ is positive, and $(p_1^*, \lambda^*) = (1, 0)$ if $q(1) < d$ and $(p_1^*, \lambda^*) = (d/q(1), 1)$ if $q(1) > d$. Table~\ref{tab:curriculum-couplings} summarizes the four formulations.
+
+\begin{table}[ht]
+    \centering
+    \begin{tabular}{@{}llll@{}}
+        \toprule
+        & Contexts are coupled through & Optimal policy & Optimal multipliers \\
+        \midrule
+        \Fzero & shared policy, shared multiplier & can depend on $q$ & can depend on $q$ \\
+        \Fone & shared multiplier & can depend on $q$ & can depend on $q$ \\
+        \Ftwo & nothing (ideal policy class) & independent of $q$ & independent of $q$ \\
+        \Fthree & shared policy & can depend on $q$ & can depend on $q$ \\
+        \bottomrule
+    \end{tabular}
+    \caption[Effect of a curriculum distribution on each formulation]{How a curriculum distribution $q$ with $q(x) > 0$ for all $x$ affects the saddle points of the Lagrangian that training optimizes: $L_q^{\mathrm{agg}}$ for \Fzero{} and \Fone{}, and $L_q$ for \Ftwo{} and \Fthree{}. Only \Ftwo{} with a policy class that can change each context independently is unaffected (Proposition~\ref{prop:f2-invariance}). ``Can depend on $q$'' means that some family has this dependence. For \Fzero{} and \Fone{}, Example~\ref{example:curriculum} is such a family. For \Fthree{}, Proposition~\ref{prop:f3-multiplier-shift} gives a family in which the optimal multipliers depend on $q$ although the optimal policy does not, and the same family with $w < 0$ has an optimal policy that depends on $q$.}
+    \label{tab:curriculum-couplings}
+\end{table}
+
+\paragraph{What the analysis does not show.} A multiplier whose optimal value moves with $q$ is a target that training has to follow. It does not by itself imply that training is unstable or that the final policy violates the constraint. Whether curricula disturb \Fthree{} more than \Ftwo{} in practice is the subject of the second research question (Section~\ref{section:rq2}).
+
+\section{From analysis to experiment}\label{section:analysis-to-experiment}
+
+The analysis of this chapter assumes that the policy observes the full state, that the policy class is unrestricted, and that return and cost are discounted. The experiments of Chapter~\ref{chapter:empirical_analysis} depart from each assumption. This section states what carries over.
+
+\paragraph{Partial observations.} In the experiments the policy observes $o = \Omega(s)$, a function of the state that leaves out part of it, and it has no memory. A policy that depends on the state only through $\Omega(s)$ is restricted in the same way as a context-blind policy: it must use the same action distribution in all states with the same observation. The argument of Proposition~\ref{proposition:context-blind-occupancy-measures} applies to such a policy with states in the role of contexts, and its occupancy measure satisfies $\nu(s,a) \sum_{b} \nu(s',b) = \nu(s',a) \sum_{b} \nu(s,b)$ for all states $s, s'$ with $\Omega(s) = \Omega(s')$. Partial observability therefore changes the comparison of \Ftwo{} with \Fthree{} in two opposite ways.
+\begin{itemize}
+    \item \textbf{In favor of \Fthree{}:} \Ftwo{} loses the guarantee of Proposition~\ref{prop:conditioned-zero-gap}. With partial observations neither formulation is guaranteed a zero duality gap.
+    \item \textbf{In favor of \Ftwo{}:} the observation can hide parts of the context that the full state would reveal. In our environment the full state contains the positions of all hazards and therefore their number, so states with different hazard counts are disjoint (Condition~2 of Proposition~\ref{prop:zero-duality-gap}). The observation shows only the nearest hazard in each direction and the directions of the eight nearest hazards (Section~\ref{section:environment}). With eight or more hazards the same observation therefore occurs under different hazard counts. A context-blind policy then cannot infer the hazard count, and observing the context gives \Ftwo{} a specialization advantage for the hazard count as well as for the drag.
+\end{itemize}
+
+\paragraph{Function approximation.} Policies and multipliers are neural networks. A context-conditioned network shares parameters between contexts, so the separation that Proposition~\ref{prop:f2-invariance} relies on holds only approximately, and gradient-based training need not reach a saddle point even where one exists.
+
+\paragraph{Finite horizon.} The experiments constrain and report the undiscounted cost of episodes of fixed length (Section~\ref{section:measures}). The definitions of the formulations, Proposition~\ref{prop:value-ordering} and Proposition~\ref{prop:per-context-is-robust-aggregate} do not depend on the criterion and hold unchanged. The results on duality gaps and saddle points are proved for the discounted criterion.
+
+\paragraph{What the analysis predicts.} Table~\ref{tab:analysis-to-questions} lists the statements of this chapter with the research question that examines each empirically. The two possible advantages of \Fthree{} at deployment, robustness to an inaccurate context input and to dynamics that no training context has, are not covered by the analysis and are examined only empirically.
+
+\begin{table}[ht]
+    \centering
+    \begin{tabularx}{\linewidth}{@{}Xl@{}}
+        \toprule
+        Statement of this chapter & Examined in \\
+        \midrule
+        Under the same per-context constraint, \Ftwo{} can reach at least the return of \Fthree{} (Proposition~\ref{prop:value-ordering}). & RQ1 \\
+        \Fthree{} can have a positive duality gap where \Ftwo{} has none (Propositions~\ref{prop:conditioned-zero-gap} and~\ref{prop:example-gap}). With partial observations neither has a guarantee. & RQ1 \\
+        A curriculum with full support leaves the saddle points of \Ftwo{} unchanged and can move the optimal multipliers of \Fthree{} (Propositions~\ref{prop:f2-invariance} and~\ref{prop:f3-multiplier-shift}). & RQ2 \\
+        \Fthree{} needs no context input at deployment, so an inaccurate context input cannot affect it. & RQ1 \\
+        Behavior in contexts outside the training contexts and under dynamics that no training context has. & RQ3, RQ4 \\
+        \bottomrule
+    \end{tabularx}
+    \caption[From the statements of the analysis to the research questions]{The statements of this chapter and the research questions of Chapter~\ref{chapter:empirical_analysis} that examine them. The last two rows are not covered by the analysis.}
+    \label{tab:analysis-to-questions}
+\end{table}

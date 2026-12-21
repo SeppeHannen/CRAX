@@ -1,0 +1,100 @@
+\chapter{Evaluation protocol}\label{appendix:protocol}
+
+This appendix fixes how the experiments of Chapter~\ref{chapter:empirical_analysis} are tuned, run, evaluated and analyzed. It was written before the result runs. Choices that are fixed before the results are known cannot be adjusted towards a preferred outcome, which is the main safeguard that the literature on empirical reinforcement learning recommends \citep{henderson2018, agarwal2021, patterson2024}. Any deviation from this protocol will be reported together with the results.
+
+\section{Hyperparameter tuning}\label{appendix:tuning}
+
+A comparison between two formulations is only informative if neither was tuned with more care than the other \citep{patterson2024}. We tune both in the same way.
+
+\paragraph{Principles.}
+\begin{itemize}
+    \item \textbf{Same procedure for both formulations.} \Ftwo{} and \Fthree{} receive the same candidate settings, the same number of runs and the same selection rule. A setting is selected separately for each formulation.
+    \item \textbf{Training contexts only.} Settings are selected on the training contexts $\Gtrain$. The held-out contexts, the wrong context inputs and the changing drag play no role in tuning.
+    \item \textbf{Separate seeds.} Tuning runs use seeds that no result run uses.
+    \item \textbf{Full-length runs.} A tuning run has the length of a result run, because a multiplier can still be moving late in training, and a shortened run would favor the setting whose multiplier moves fastest.
+\end{itemize}
+
+\paragraph{Stage 1: PPO-Lagrangian.} With \uniform{} sampling, we train every combination of a learning rate in $\{2.5 \times 10^{-4},\ 5 \times 10^{-4}\}$ and a multiplier rate $\eta \in \{1, 3, 10\}$, for \Ftwo{} and for \Fthree{}, with three seeds. This is $6 \cdot 2 \cdot 3 = 36$ runs. The candidates contain the setting of our preliminary experiments, a learning rate of $5 \times 10^{-4}$ and $\eta = 1$. Larger multiplier rates are included because a multiplier was still rising at the end of a preliminary run with $\eta = 1$. All other hyperparameters keep the values of Table~\ref{tab:hyperparameters}.
+
+\paragraph{Stage 2: \plr{}.} With the setting selected in stage~1, we train two settings of the replay probability, the temperature and the staleness coefficient, $(p, \beta, \rho) \in \{ (0.5, 1, 0.3),\ (0.9, 1, 0.3) \}$, for both formulations with three seeds. This is 12 runs.
+
+\paragraph{Stage 3: \scg{}.} With the setting selected in stage~1, we train two settings of the distance bound, $\epsilon \in \{0.07, 0.14\}$, for both formulations with three seeds. This is 12 runs. The two values are 5\% and 10\% of the diameter $\sqrt{2}$ of the scaled context space. The other parameters of \scg{} are fixed: the cost threshold of the curriculum is $\tilde{d} = 30$, the performance threshold $\zeta$ is half of the return that the selected \Ftwo{} setting of stage~1 reaches on the training contexts without hazards, and the remaining settings follow \citet{koprulu2025}. \TODO{Confirm $\tilde{d}$, $\zeta$ and the settings that the paper does not report, such as the buffer size, against the reference implementation of SCG.}
+
+\paragraph{Selection rule.} The final checkpoint of every tuning run is evaluated on $\Gtrain$ with 128 episodes per context. For each setting we take the median over its three runs of $\operatorname{Return}(\pi, \Gtrain)$ and of $\operatorname{EV}(\pi, \Gtrain)$, with the rule for a violated context applied with $n = 128$. Among the settings with a median excess violation of at most $0.5$, we select the one with the highest median return. If no setting meets this bound, we select the one with the lowest median excess violation. The rule puts the constraint first and the return second, which is the order of the constrained problem.
+
+\paragraph{Reporting.} The selected settings are frozen before the first result run. We report all candidate settings with their returns and excess violations, including those that were not selected.
+
+\section{Training runs}
+
+The eight training configurations of Table~\ref{tab:training-runs} each have 12 runs, one for each seed, and no tuning run used these seeds. The seed of a run determines the initial parameters of all networks, including the multiplier network, the contexts and layouts that training samples, and the sampling of actions. All runs use the same version of the code. A run that stops for a technical reason, such as a job that the cluster ends, is repeated with the same seed. No run is excluded because of its outcome.
+
+Every run stores a checkpoint after every 39 training rounds, 20 in total, of which the evaluation uses every second one, and logs after every round the value of the multiplier network at the 178 contexts of $\Gtrain$ and the number of episodes that started in every cell, which is a diagnostic and enters no result. The evaluations that a run performs while it trains are used to monitor it and enter no result.
+
+\section{Evaluation}\label{appendix:evaluation}
+
+This section defines the four evaluations E1 to E4 of Table~\ref{tab:evaluation-data} exactly. A case is one combination of an evaluation context with an evaluation condition.
+
+\paragraph{Which policy.} E1, E3 and E4 evaluate the checkpoint after the last training round. Checkpoints are never selected by their performance. E2 evaluates the checkpoints after rounds $78, 156, \dots, 702$.
+
+\paragraph{How.} Every case is evaluated with $n = 256$ episodes (E1, E3, E4) or $n = 64$ episodes (E2) of 1000 time steps. Actions are sampled from the policy. The random numbers that determine the layouts are the same for all policies and all conditions, so that a policy with a true and with a wrong context input, or two different policies, are compared on the same layouts. For every case we store the number of episodes, the mean and standard deviation of the episode return and of the episode cost, and the cost of every episode, which the calibration check (Appendix~\ref{appendix:calibration}) needs.
+
+\paragraph{E1: the evaluation with the true context input.} All 420 evaluation contexts of $\Gall$, for the 96 final policies of T1 to T8.
+
+\paragraph{E2: the evaluation of the checkpoints.} The 178 contexts of $\Gtrain$ for nine earlier checkpoints of the 72 runs of T1 to T6. Together with the first 64 episodes of E1 for the final checkpoint, this gives ten points of every training curve.
+
+\paragraph{E3: the evaluation with a wrong context input.} For the 36 final policies of \Ftwo{} (T1, T3, T5), on all 178 contexts of $\Gtrain$:
+\begin{itemize}
+    \item fixed input: the context input is the mean input $(1.115, 6)$, the low-drag input $(0.65, 10)$ or the many-hazards input $(1.10, 16)$, whatever the true context ($3 \cdot 178 = 534$ cases);
+    \item drag error: the drag input is the true drag plus $e \in \{-0.10, -0.05, +0.05, +0.10\}$ ($4 \cdot 178 = 712$ cases);
+    \item hazard-count error: the hazard-count input is the true count plus $e \in \{-2, -1, +1, +2\}$ ($4 \cdot 178 = 712$ cases).
+\end{itemize}
+This gives $534 + 712 + 712 = 1{,}958$ cases. An input that would leave the context space is set to the nearest value inside it: a drag input of $1.575$ becomes $1.475$, and a hazard-count input of $-1$ becomes $0$. Near the edges of the trained ranges an input error gives an input outside the trained values. On the 78 contexts with drag band $i \in \{5, 6, 14, 15, 16, 17\}$ every drag error, and on the 98 contexts with $2 \le h \le 8$ every hazard-count error, gives a trained value; these subsets of the same data need no further episodes.
+
+\paragraph{E4: the evaluation with changing drag.} For the 24 final policies of T1 and T2. A context has the starting drag $\bar{\drag} = 0.80$ with $h \in \{0, \dots, 10\}$ or $\bar{\drag} = 1.30$ with $h \in \{0, \dots, 10, 14, 15, 16\}$, which gives 25 contexts. With the sizes $\sigma \in \{0, 0.05, 0.10, 0.15\}$ of the random walk there are 100 cases. The drag of the first time step is $\bar{\drag}$. At every later time step a step from the normal distribution with mean zero and standard deviation $\sigma / \sqrt{1000}$ is added, and a drag beyond an edge of the trained drag range that contains $\bar{\drag}$, which is $[0.65, 0.95)$ or $[1.10, 1.50]$, is reflected at that edge. The random numbers that determine the walks are the same for all policies. A policy of \Ftwo{} receives $(\bar{\drag}, h)$ throughout the episode.
+
+\section{Statistical analysis}
+
+\paragraph{Violated context.} The rule for a violated context of Section~\ref{section:measures} rests on the central limit theorem. The estimated cost $\hat{J}_c(\pi, x)$ is the mean of $n$ independent episode costs, so it is approximately normally distributed around $J_c(\pi, x)$ with standard deviation $s = \hat{\sigma}_c(\pi, x) / \sqrt{n}$, whatever the distribution of the single episode costs. If $J_c(\pi, x) = d$ and $Z = \hat{J}_c(\pi, x) - d$, then $\Prob[Z > z_{0.95}\, s] = 0.05$, where $z_{0.95} = 1.645$ is the 95th percentile of the standard normal distribution, and $\E\bigl[Z\, \mathbf{1}[Z > z_{0.95}\, s]\bigr] = \varphi(z_{0.95})\, s = 0.103\, s$, where $\varphi$ is the density of the standard normal distribution. Such a context therefore counts as violated with a probability of 5\% and contributes about $0.1$ standard errors to the excess violation. In general, a context whose true cost is $d + k s$ counts as violated with probability $1 - \Phi(z_{0.95} - k)$, where $\Phi$ is the distribution function of the standard normal distribution; this gives the probabilities of Section~\ref{section:measures}. The same rule is used with $n = 256$ for final policies, with $n = 64$ for checkpoints, with $n = 128$ in tuning, and for each case of the evaluation with changing drag. A rate is computed for each run and aggregated like any other measure.
+
+\paragraph{Calibration check.}\label{appendix:calibration} The calibration check tests whether the rule flags 5\% of the contexts whose true cost is exactly $d$, and it needs no further episodes. For every case of an evaluation, the stored episode costs are shifted so that their mean is exactly $d$. From the shifted costs, $n$ costs are drawn with replacement, 2,000 times, and the rule is applied to each draw. The rate at which the rule flags a violation is computed over all cases of the evaluation. If it lies between 4\% and 6\%, the normal approximation holds for the cost distributions of this environment. Otherwise the realized rate replaces 5\%, and its complement replaces the reference value of 95\%.
+
+\paragraph{Aggregation over runs.} Every measure is computed for each run. A configuration is summarized by the interquartile mean over its 12 runs, the mean of the six middle values, with a 95\% percentile bootstrap confidence interval from 10,000 resamples of the 12 runs \citep{agarwal2021}.
+
+\paragraph{Comparisons.} A difference between two configurations is the difference of their interquartile means, and its confidence interval resamples the runs of each configuration independently. A ratio, and a ratio of ratios, of multiplier variations is treated in the same way, and so is the change of the difference between the formulations under a curriculum (Section~\ref{section:sq3-3}), which combines four configurations: the runs of each are resampled independently, and the whole expression is computed again for every resample. A change within a run, such as the change caused by a wrong context input or by a varying drag, is computed for each run first, and the changes are then aggregated like any other measure. The relation between multiplier variation and excess violation during training, averaged over the checkpoints from round 156 on, is summarized by Spearman's rank correlation over the 36 runs of each formulation and within each training distribution (12 runs), each with a 95\% percentile bootstrap interval from 10,000 resamples of the runs.
+
+\paragraph{Claims.} We state that a difference is present if its 95\% confidence interval excludes zero, or one for a ratio. A configuration respects the constraints on a set of contexts, or of cases, if the 95\% interval of its constraint satisfaction rate does not lie entirely below the reference value of 95\%. All intervals are reported, whatever they show. The primary comparisons are those of Table~\ref{tab:mapping}: under \uniform{} sampling for RQ1 and RQ4, and under all three training distributions for RQ2 and RQ3, where the comparison with the reference policies is made under \uniform{} sampling only. The same comparisons under \plr{} and \scg{} for RQ1 are secondary and are reported as such. We do not correct for multiple comparisons, and comparisons outside this list are reported as exploratory.
+
+\section{Compute}\label{appendix:compute}
+
+\paragraph{Unit.} A training run has 780 rounds of 655,360 time steps, $5.11 \times 10^8$ time steps in total. With the current code a run takes 2.5 to 2.6 hours on our own GPU, including the monitoring evaluations. An earlier version of the code took 1.85 hours per run on an A100 GPU of Snellius, and the current version simulates 13\% fewer time steps per second, which suggests about 2.1 hours there. Until this is measured we plan with the larger value, 2.6 hours per run on one A100 GPU. An A100 GPU costs 128 SBU per hour, so a run costs 332.8 SBU. The cost of evaluation is planned in units of training runs, under the assumption that evaluation collects time steps no faster than training does. This assumption is cautious, because evaluation performs no network updates.
+
+\paragraph{Forecast.} Table~\ref{tab:compute} lists the forecast. The total of 229.8 equivalent training runs costs about 76,500 SBU, which leaves 24\% of the 100,000 SBU as a reserve for repeated jobs and for development. If a run takes 2.1 hours, the total is about 61,800 SBU. The first result runs will replace both planning values by measurements.
+
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabular}{@{}llrr@{}}
+        \toprule
+        & Computation & Episodes & Equivalent training runs \\
+        \midrule
+        Tuning, stage 1 & $6 \cdot 2 \cdot 3$ runs & & 36.0 \\
+        Tuning, stages 2 and 3 & $2 \cdot (2 \cdot 2 \cdot 3)$ runs & & 24.0 \\
+        Tuning, evaluation & $60 \cdot 178 \cdot 128$ & 1,367,040 & 2.7 \\
+        Results, training & $8 \cdot 12$ runs & & 96.0 \\
+        E1 & $96 \cdot 420 \cdot 256$ & 10,321,920 & 20.2 \\
+        E2 & $72 \cdot 9 \cdot 178 \cdot 64$ & 7,382,016 & 14.4 \\
+        E3 & $36 \cdot 178 \cdot 11 \cdot 256$ & 18,044,928 & 35.3 \\
+        E4 & $24 \cdot 100 \cdot 256$ & 614,400 & 1.2 \\
+        \midrule
+        Total & & 37,730,304 & 229.8 \\
+        \bottomrule
+    \end{tabular}
+    \caption[Forecast of the compute]{Forecast of the compute. The rows of E1 to E4 are those of Table~\ref{tab:evaluation-data}. An episode has 1000 time steps, and an equivalent training run is $5.11 \times 10^8$ time steps. At 332.8 SBU per run the total is about 76,500 SBU.}
+    \label{tab:compute}
+\end{table}
+
+\paragraph{Why these sizes.} The number of seeds and the number of evaluation episodes are the two sizes that the budget constrains.
+\begin{itemize}
+    \item \textbf{12 runs, one for each seed.} In a preliminary experiment, two runs of the same configuration differed as much as runs of different configurations. The variation between runs is therefore the main source of uncertainty, and it can only be reduced by more runs. With 12 runs the interquartile mean is the mean of exactly the six middle runs.
+    \item \textbf{256 episodes per case.} In the preliminary experiment the standard deviation of the episode cost was between about 10 and 45 on trained hazard counts and above 60 beyond them. With 256 episodes the standard error of the cost in a training context is between about 0.6 and 2.8, which is small against the threshold of 25.
+\end{itemize}
