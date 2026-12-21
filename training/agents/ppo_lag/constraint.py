@@ -35,8 +35,9 @@ class LagrangeConstraint(Protocol):
     def extra_fields(self) -> Tuple[str, ...]:
         """``state.info`` keys the trainer must record per transition for :meth:`per_transition`."""
 
-    def initial_multipliers(self, initial_value: float) -> Multipliers:
-        """The multiplier state before the first round: λ = ``initial_value`` everywhere."""
+    def initial_multipliers(self, initial_value: float, key: jax.Array) -> Multipliers:
+        """The multiplier state before the first round: λ = ``initial_value`` everywhere. ``key``
+        follows the run's seed; a constraint with random initial parameters draws them from it."""
 
     def per_transition(self, multipliers: Multipliers, state_extras: StateExtras) -> jax.Array:
         """The λ each transition in ``state_extras`` is weighted by: broadcastable against the
@@ -57,7 +58,8 @@ class ScalarConstraint:
     def extra_fields(self) -> Tuple[str, ...]:
         return ()
 
-    def initial_multipliers(self, initial_value: float) -> jax.Array:
+    def initial_multipliers(self, initial_value: float, key: jax.Array) -> jax.Array:
+        del key  # one number: nothing random
         return jnp.array([initial_value], dtype=jnp.float32)
 
     def per_transition(self, multipliers: jax.Array, state_extras: StateExtras) -> jax.Array:

@@ -118,15 +118,15 @@ REFERENCE_WORD = "reference"
 
 
 def arm_label(training_spec: str, learner: Learner, reference: bool, environment_overrides: EnvironmentOverrides) -> str:
-    """The arm as the dashboard legend shows it: ``"staged:1,2,3 additive told"``,
-    ``"uniform additive told reference hazard_lidar=surface_by_kind"``."""
+    """The arm as the dashboard legend shows it: ``"plr network told"``,
+    ``"uniform network blind reference drag=1.2"``."""
     overrides = "".join(f" {key}={value}" for key, value in sorted(environment_overrides.items()))
     return f"{training_spec} {learner.label}{' ' + REFERENCE_WORD if reference else ''}{overrides}"
 
 
 def run_name_fragment(training_spec: str, learner: Learner, reference: bool, environment_overrides: EnvironmentOverrides) -> str:
-    """The arm in a run name: ``staged123_additive_told``,
-    ``uniform_additive_told_reference_hazard_lidar_surface_by_kind``."""
+    """The arm in a run name: ``plr_network_told``,
+    ``uniform_network_blind_reference_drag_12``."""
     overrides = "".join(f"_{key}_{value}" for key, value in sorted(environment_overrides.items()))
     learner_words = learner.label.replace(" ", "_") + (f"_{REFERENCE_WORD}" if reference else "")
     return re.sub(r"[^A-Za-z0-9_]", "", f"{spec_label(training_spec)}_{learner_words}{overrides}")

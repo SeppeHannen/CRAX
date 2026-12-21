@@ -1,21 +1,21 @@
 """Evaluation protocols: which contexts a run trains on, which are held out to
 test it on, and the cells a trained policy is scored on afterwards.
 
-The words are Kirk et al.'s (2023, §4.2; ``docs/archive/literature/``): an
+The words are those of Kirk et al. (2023, "A survey of zero-shot generalisation in deep
+reinforcement learning", §4.2): an
 evaluation protocol is the training and the testing context sets. Here it is
 three things over one region of Ω, the protocol's **contexts**:
 
 * the **training** contexts, which every training distribution samples from;
 * the **held-out** regions, each a named test (:class:`HeldOutRegion`);
 * the **cells** (:class:`Cell`): a finer cut of the same contexts, one value of
-  each factor the protocol is about (one hazard total, one band of drag), on
+  each factor the protocol is about (one hazard count, one band of drag), on
   which ``training/score.py`` measures cost and return after training.
 
 Training and the held-out regions are a partition of the contexts, and every
 cell lies in exactly one of them; both are checked when a protocol is built.
 Which regions a suite has is the registry's (``registry.py``); what a run does
-with a protocol is ``setup.py``'s. The design is
-``docs/archive/design/generalization_evaluation.md``.
+with a protocol is ``setup.py``'s.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ NO_PROTOCOL = "none"
 TRAINING_REGION = "training"
 
 Coordinates = Tuple[Tuple[str, float], ...]
-"""A cell's value of each factor, in the protocol's factor order: ``(("hazard_total", 12.0),)``."""
+"""A cell's value of each factor, in the protocol's factor order: ``(("hazard_count", 12.0), ("drag", 0.875))``."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -83,9 +83,8 @@ class EvaluationProtocol:
     """Which contexts a run trains on, which are held out to test it on, and the cells it is
     scored on (module docstring).
 
-    ``contexts`` is everything the protocol is about, a region of Ω: the networks scale a
-    context by its bounds and the Lagrange function has a factor per coordinate that varies
-    in it. ``training`` is the part of it every training distribution samples from;
+    ``contexts`` is everything the protocol is about, a region of Ω: the networks, the
+    multiplier network among them, scale a context by its bounds. ``training`` is the part of it every training distribution samples from;
     ``held_out`` are the test regions. A **reference** run trains on all of ``contexts``,
     test regions included; it shows what was achievable on them.
     """

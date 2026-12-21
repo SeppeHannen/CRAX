@@ -1,5 +1,6 @@
-"""Tests for training.contexts: context spaces, distributions, and per-episode
-context sampling through ContextualAutoResetWrapper.
+"""Tests for training.contexts: context spaces, evaluation protocols, distributions,
+per-episode context sampling through ContextualAutoResetWrapper, and the contextual
+learner (what the policy reads of the context, the multiplier per context).
 
 Run with: JAX_PLATFORMS=cpu pytest tests/test_contexts.py -v
 """
@@ -7,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-from typing import Dict
+from typing import Dict, List, Tuple
 
 import jax
 import jax.numpy as jnp
@@ -15,14 +16,19 @@ import numpy as np
 import pytest
 
 from crax import envs
+from study import context_space
 from training import contexts as C
-from training.contexts.constraints.additive import CONTINUOUS_BINS
 from training.agents.ppo.train import _strip_weak_type
+from training.contexts.constraints import MultiplierFunctionState
+from training.contexts.registry import OTHER_HELD_OUT_REGION, region_of_cells
 from training.rounds import Signal
 
 ENV_NAME = "safe_velocity_ant"
+GOAL_POINT = "safe_goal_point"
 NUM_SLOTS = 8
 EPISODE_LENGTH = 25
+# The sizes of a run that is set up and never trained.
+SMALLEST_RUN: Dict[str, int] = dict(num_timesteps=10, num_envs=1, batch_size=1, unroll_length=1, num_minibatches=1)
 
 REWARD, COST, LAGRANGIAN = Signal.REWARD_ADVANTAGE, Signal.COST_ADVANTAGE, Signal.LAGRANGIAN_ADVANTAGE
 MEAN_ABSOLUTE = {signal: C.EpisodeStatistic(signal, C.MeanAbsolute()) for signal in Signal}
@@ -65,6 +71,11 @@ def round_rollout(
 @pytest.fixture(scope="module")
 def suite():
     return C.suite_contexts(ENV_NAME)
+
+
+@pytest.fixture(scope="module")
+def goal_point() -> C.SuiteContexts:
+    return C.suite_contexts(GOAL_POINT)
 
 
 @pytest.fixture(scope="module")
@@ -229,88 +240,214 @@ def test_a_union_of_regions_samples_uniformly_over_all_its_contexts():
     assert share_in_high == pytest.approx(0.75 * high.measure / all_but_the_corner.measure, abs=0.02), "a part is drawn by its measure"
 
 
-def test_goal_points_hazard_total_protocol_holds_two_bands_out_of_training():
-    """The protocol of docs/archive/design/generalization_evaluation.md: totals 0–10 and 14–16 are
-    trained on, 11–13 (between) and 17–20 (beyond) are held out; the four are all of the
-    protocol's contexts, which are Ω at the benchmark's drag. Of the benchmark's levels only
-    level 2 is trained on. Every suite has the protocol that holds nothing out."""
-    suite = C.suite_contexts("safe_goal_point")
-    protocol = suite.protocol(C.HAZARD_TOTAL_PROTOCOL)
-    assert protocol.contexts == suite.space.with_interval("drag", 1.0, 1.0)
-    assert [region.name for region in protocol.held_out] == ["interpolation", "extrapolation"]
-    totals = lambda space: sorted(set(space.integer_points.sum(axis=1).tolist()))
-    assert totals(protocol.training) == [*range(0, 11), 14, 15, 16]
-    assert totals(protocol.held_out[0].space) == [11, 12, 13] and totals(protocol.held_out[1].space) == [17, 18, 19, 20]
-    assert [len(space.integer_points) for space in (*protocol.training.boxes, *(region.space for region in protocol.held_out))] == [835, 877, 774, 980]
-    in_training = [bool(protocol.training.contains(suite.level(level)[None])[0]) for level in (1, 2, 3)]
-    assert in_training == [False, True, False]
-    draws = protocol.training.sample_uniform(jax.random.PRNGKey(0), 4000)
-    assert not any(bool(region.space.contains(draws).any()) for region in protocol.held_out)
-    assert np.all(np.asarray(draws)[:, suite.space.index("drag")] == 1.0), "the drag is the benchmark's in every context of this protocol"
-    assert protocol.training_contexts(reference=False) is protocol.training and protocol.training_contexts(reference=True) is protocol.contexts
-    assert [dict(cell.coordinates) for cell in protocol.cells] == [{"hazard_total": float(total)} for total in range(21)]
-    assert [protocol.region_of(cell) for cell in protocol.cells] == (
-        ["training"] * 11 + ["interpolation"] * 3 + ["training"] * 3 + ["extrapolation"] * 4
-    )
-
-    nothing_held_out = C.suite_contexts("safe_velocity_ant").protocol(C.NO_PROTOCOL)
-    assert nothing_held_out.training == nothing_held_out.contexts and nothing_held_out.held_out == ()
-    assert [cell.space for cell in nothing_held_out.cells] == [nothing_held_out.contexts], "scored as one cell"
+def test_a_suite_has_the_protocol_that_holds_nothing_out_and_an_unknown_protocol_is_refused(suite: C.SuiteContexts, goal_point: C.SuiteContexts) -> None:
+    for with_or_without_protocols in (suite, goal_point):
+        nothing_held_out = with_or_without_protocols.protocol(C.NO_PROTOCOL)
+        assert nothing_held_out.training == nothing_held_out.contexts == with_or_without_protocols.space and nothing_held_out.held_out == ()
+        assert [cell.space for cell in nothing_held_out.cells] == [nothing_held_out.contexts], "scored as one cell"
+    assert suite.protocols == () and [protocol.name for protocol in goal_point.protocols] == [C.HELD_OUT_KINDS_PROTOCOL]
     with pytest.raises(KeyError, match="no evaluation protocol"):
-        suite.protocol("friction")
+        goal_point.protocol("friction")
 
 
-def test_goal_points_drag_protocol_holds_two_bands_of_drag_out_of_training():
-    """Every hazard total is trained on; drag 0.95–1.1 (in the middle of the trained values) and
-    0.5–0.65 (below every trained value) are held out. The benchmark's drag, 1, is in the
-    interpolation band, so no level is trained on. The cells are bands of drag, each within one region."""
-    suite = C.suite_contexts("safe_goal_point")
-    protocol = suite.protocol(C.DRAG_PROTOCOL)
-    drag = suite.space.index("drag")
-    assert protocol.contexts == suite.space and [region.name for region in protocol.held_out] == ["interpolation", "extrapolation"]
-    for level in (1, 2, 3):
-        assert not bool(protocol.training.contains(suite.level(level)[None])[0])
-        assert bool(protocol.held_out[0].space.contains(suite.level(level)[None])[0])
-    draws = np.asarray(protocol.training.sample_uniform(jax.random.PRNGKey(0), 20_000))
-    assert not np.any((draws[:, drag] > 0.95) & (draws[:, drag] < 1.1)) and draws[:, drag].min() >= 0.65
-    assert sorted(set(draws[:, :4].sum(axis=1).astype(int).tolist())) == list(range(21))
-    assert float(np.mean(draws[:, drag] <= 0.95)) == pytest.approx(0.3 / 0.7, abs=0.01), "uniform over both trained ranges together"
-    by_region = {}
-    for cell in protocol.cells:
-        by_region.setdefault(protocol.region_of(cell), []).append(dict(cell.coordinates)["drag"])
-    assert by_region["extrapolation"] == pytest.approx([0.525, 0.575, 0.625]) and by_region["interpolation"] == pytest.approx([0.975, 1.025, 1.075])
-    assert len(by_region["training"]) == 14
+# --------------------------------------------------------------------------- #
+# Safe Goal Point: the cells, the training contexts and the held-out contexts of the thesis
+# --------------------------------------------------------------------------- #
+
+# The cells of every region as study/context_space.py maps them ([band, count]), under the region's name in the
+# protocol, and how many cells the thesis gives each (Chapter 5, "Training contexts and held-out contexts").
+_KIND = context_space.HeldOutKind
+REGION_CELLS: Dict[str, np.ndarray] = {
+    C.TRAINING_REGION: context_space.TRAINING_CONTEXTS,
+    "interpolation_in_drag": context_space.HELD_OUT_KINDS[_KIND.INTERPOLATION_IN_DRAG],
+    "extrapolation_in_drag": context_space.HELD_OUT_KINDS[_KIND.EXTRAPOLATION_IN_DRAG],
+    "interpolation_in_hazard_count": context_space.HELD_OUT_KINDS[_KIND.INTERPOLATION_IN_HAZARD_COUNT],
+    "extrapolation_in_hazard_count": context_space.HELD_OUT_KINDS[_KIND.EXTRAPOLATION_IN_HAZARD_COUNT],
+    "combination": context_space.HELD_OUT_KINDS[_KIND.COMBINATION],
+}
+REGION_CELLS[OTHER_HELD_OUT_REGION] = ~np.any(list(REGION_CELLS.values()), axis=0)
+NUMBER_OF_CELLS: Dict[str, int] = {
+    C.TRAINING_REGION: 178,
+    "interpolation_in_drag": 33,
+    "extrapolation_in_drag": 33,
+    "interpolation_in_hazard_count": 24,
+    "extrapolation_in_hazard_count": 32,
+    "combination": 18,
+    OTHER_HELD_OUT_REGION: 102,
+}
+BAND_WIDTH = 0.05
+
+# How many draws a sampling test expects in a cell. The number of draws in a cell is binomial with a standard
+# deviation of at most 50 (the root of 2,500); the tolerance is five standard deviations, a tenth of the expected
+# number. The keys are fixed, so a test that passes keeps passing.
+DRAWS_PER_CELL = 2_500
+DRAWS_TOLERANCE = 250
 
 
-def test_goal_points_combination_protocol_never_trains_on_many_hazards_and_a_slippery_floor_together():
-    """Every hazard total and every drag is trained on, but totals 11–20 never at drag below 0.9:
-    that corner is the test. The cells are a hazard total by a band of drag."""
-    suite = C.suite_contexts("safe_goal_point")
-    protocol = suite.protocol(C.COMBINATION_PROTOCOL)
-    drag = suite.space.index("drag")
-    draws = np.asarray(protocol.training.sample_uniform(jax.random.PRNGKey(0), 40_000))
-    totals = draws[:, :4].sum(axis=1)
-    assert not np.any((totals >= 11) & (draws[:, drag] < 0.9)), "the held-out corner is never drawn"
-    assert set(totals.astype(int).tolist()) == set(range(21)) and draws[:, drag].min() < 0.52 and draws[:, drag].max() > 1.48
-    assert np.any((totals <= 10) & (draws[:, drag] < 0.9)) and np.any((totals >= 11) & (draws[:, drag] >= 0.9))
-    (corner,) = protocol.held_out
-    held = np.asarray(corner.space.sample_uniform(jax.random.PRNGKey(1), 2000))
-    assert held[:, :4].sum(axis=1).min() >= 11 and held[:, drag].max() <= 0.9
-    assert len(protocol.cells) == 21 * 10
-    in_corner = [dict(cell.coordinates) for cell in protocol.cells if protocol.region_of(cell) == "combination"]
-    assert len(in_corner) == 10 * 4 and all(c["hazard_total"] >= 11 and c["drag"] < 0.9 for c in in_corner)
+def cells_of(space: C.ContextSpace, contexts: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """The cell of each context of Safe Goal Point, as (drag band, hazard count). Band ``i`` holds the drags from
+    0.5 + 0.05 i up to 0.5 + 0.05 (i + 1), the upper end excluded; the last band also holds the end of the range, 1.5."""
+    drag = np.asarray(space.component(contexts, "drag"), np.float64)
+    band = np.minimum(np.floor((drag - 0.5) / BAND_WIDTH).astype(int), context_space.NUMBER_OF_BANDS - 1)
+    return band, np.asarray(space.component(contexts, "hazard_count")).astype(int)
 
 
-def test_a_protocol_is_a_partition_of_its_contexts_and_that_is_checked():
+def draws_per_cell(space: C.ContextSpace, contexts: np.ndarray) -> np.ndarray:
+    """How many of ``contexts`` lie in each cell: [band, count]."""
+    draws = np.zeros((context_space.NUMBER_OF_BANDS, context_space.NUMBER_OF_COUNTS), int)
+    np.add.at(draws, cells_of(space, contexts), 1)
+    return draws
+
+
+def evaluation_contexts(space: C.ContextSpace) -> np.ndarray:
+    """The context each cell is evaluated at, its hazard count and the midpoint of its drag band: [band, count, 2]."""
+    coordinate = {"hazard_count": context_space.EVALUATION_HAZARD_COUNT, "drag": context_space.EVALUATION_DRAG}
+    return np.stack([coordinate[name] for name in space.names], axis=-1)
+
+
+def cells_within(space: C.ContextSpace, region: C.ContextSpace) -> np.ndarray:
+    """The cells whose evaluation context lies in ``region``: a boolean map [band, count]."""
+    return np.asarray(region.contains(jnp.asarray(evaluation_contexts(space), jnp.float32)))
+
+
+def training_distribution(training_spec: str, reference: bool) -> C.ContextDistribution:
+    """The training distribution of a run of Safe Goal Point under the thesis's protocol, as the entry point builds it."""
+    setup = C.context_training_setup(
+        GOAL_POINT, training_spec, "level:1", C.Learner(constraint="network", policy_context="told"),
+        protocol_name=C.HELD_OUT_KINDS_PROTOCOL, reference=reference, environment_overrides={}, **SMALLEST_RUN,
+    )
+    return setup.distribution
+
+
+def first_round_draws_per_cell(distribution: C.ContextDistribution, number_of_cells: int) -> np.ndarray:
+    """How often each cell is drawn before the first round, in ``DRAWS_PER_CELL`` draws for each of
+    ``number_of_cells`` cells: [band, count]."""
+    contexts = distribution.sample(distribution.initialise(), jax.random.PRNGKey(0), DRAWS_PER_CELL * number_of_cells)
+    return draws_per_cell(distribution.space, np.asarray(contexts))
+
+
+def test_safe_goal_points_protocol_has_the_420_cells_the_training_contexts_and_the_held_out_kinds_of_the_thesis(goal_point: C.SuiteContexts) -> None:
+    """A context is a hazard count from 0 to 20 and a drag from 0.5 to 1.5. A cell is one hazard count with one drag
+    band of width 0.05, evaluated at the band's midpoint: 420 cells. 178 are training contexts, a union of three
+    boxes; the held-out cells are the five kinds and the 102 cells of no kind. Every cell lies in exactly one
+    region, the one study/context_space.py maps it to."""
+    space = goal_point.space
+    protocol = goal_point.protocol(C.HELD_OUT_KINDS_PROTOCOL)
+    assert space.names == ("hazard_count", "drag")
+    assert (space.bounds.low, space.bounds.high) == ((0.0, 0.5), (20.0, 1.5))
+    assert [dimension.kind for dimension in space.dimensions] == ["integer", "continuous"]
+    assert protocol.contexts == space
+    regions = {C.TRAINING_REGION: protocol.training, **{region.name: region.space for region in protocol.held_out}}
+    assert list(regions) == list(REGION_CELLS)
+
+    # the cells: one for every drag band and hazard count, named by the hazard count and the midpoint of the band
+    assert len(protocol.cells) == 420
+    assert all([name for name, _ in cell.coordinates] == ["hazard_count", "drag"] for cell in protocol.cells)
+    coordinates = np.asarray([[value for _, value in cell.coordinates] for cell in protocol.cells], np.float32)  # [420, 2]
+    assert np.all(draws_per_cell(space, coordinates) == 1)
+    band, count = cells_of(space, coordinates)
+    np.testing.assert_allclose(space.component(coordinates, "drag"), 0.525 + BAND_WIDTH * band, atol=1e-6)
+    for cell, cell_count in zip(protocol.cells, count):
+        assert cell.space.integer_points.tolist() == [[cell_count]] and cell.space.measure == pytest.approx(BAND_WIDTH)
+
+    # the regions: each holds the cells of its map and no other, so every cell lies in exactly one
+    assert np.all(np.sum(list(REGION_CELLS.values()), axis=0) == 1), "the maps of the regions are a partition of the cells"
+    for name, cells in REGION_CELLS.items():
+        assert cells.sum() == NUMBER_OF_CELLS[name], name
+        assert np.array_equal(cells_within(space, regions[name]), cells), name
+        assert regions[name].measure == pytest.approx(NUMBER_OF_CELLS[name] * BAND_WIDTH), name
+    for cell, cell_band, cell_count in zip(protocol.cells, band, count):
+        assert REGION_CELLS[protocol.region_of(cell)][cell_band, cell_count], cell.coordinates
+    assert len(protocol.training.boxes) == 3
+
+
+def test_region_of_cells_joins_the_cells_into_boxes_and_refuses_an_empty_selection(goal_point: C.SuiteContexts) -> None:
+    """A rectangle of cells is one box, with the rectangle's drags and hazard counts. An L-shape is two boxes, and
+    so are two rectangles apart in drag or in hazard count. Whatever the shape, the region holds the selected cells
+    and nothing else."""
+    space = goal_point.space
+    rectangle = context_space.cells(range(2, 6), range(3, 8))  # drag 0.6 to 0.8, 3 to 7 hazards
+    box = region_of_cells(space, rectangle)
+    drag = box.dimensions[box.index("drag")]
+    assert len(box.boxes) == 1 and (drag.low, drag.high) == pytest.approx((0.6, 0.8))
+    assert box.integer_points.tolist() == [[3], [4], [5], [6], [7]]
+
+    l_shape = context_space.cells(range(2, 6), range(0, 4)) | context_space.cells(range(2, 4), range(4, 10))
+    apart_in_hazard_count = context_space.cells(range(0, 3), range(0, 2)) | context_space.cells(range(0, 3), range(5, 7))
+    apart_in_drag = context_space.cells(range(0, 3), range(0, 2)) | context_space.cells(range(7, 9), range(0, 2))
+    one_cell = context_space.cells([19], [20])
+    for selected, number_of_boxes in (
+        (rectangle, 1), (l_shape, 2), (apart_in_hazard_count, 2), (apart_in_drag, 2), (one_cell, 1), (context_space.ALL_CELLS, 1),
+    ):
+        region = region_of_cells(space, selected)
+        assert len(region.boxes) == number_of_boxes
+        assert np.array_equal(cells_within(space, region), selected)
+        assert region.measure == pytest.approx(selected.sum() * BAND_WIDTH)
+    with pytest.raises(ValueError, match="no cell is selected"):
+        region_of_cells(space, np.zeros_like(rectangle))
+
+
+@pytest.mark.parametrize("training_spec", ["uniform", "plr"])
+def test_a_training_distribution_under_the_protocol_draws_training_contexts_only_and_every_training_cell_alike(training_spec: str) -> None:
+    """Uniform sampling, and PLR while it has nothing to replay, draw uniformly from the training contexts: never a
+    held-out context, and each of the 178 training cells equally often (445,000 draws; ``DRAWS_TOLERANCE``)."""
+    training_cells = context_space.TRAINING_CONTEXTS
+    draws = first_round_draws_per_cell(training_distribution(training_spec, reference=False), NUMBER_OF_CELLS[C.TRAINING_REGION])
+    assert draws[~training_cells].sum() == 0, "a held-out context was drawn"
+    assert np.all(np.abs(draws[training_cells] - DRAWS_PER_CELL) < DRAWS_TOLERANCE), draws[training_cells]
+
+
+def test_plr_under_the_protocol_replays_training_contexts_only() -> None:
+    """What PLR replays it drew before, so with a filled buffer too every context is a training context."""
+    plr = training_distribution("plr", reference=False)
+    drawn = np.asarray(plr.sample(plr.initialise(), jax.random.PRNGKey(0), 64), np.float32)
+    parameters = plr.update(plr.initialise(), round_rollout(drawn, signals(np.arange(64.0)), plr, round_index=0))
+    contexts = np.asarray(plr.sample(parameters, jax.random.PRNGKey(1), 20_000), np.float32)
+    in_buffer = _buffer_rows(parameters)
+    replayed = np.asarray([row.tobytes() in in_buffer for row in contexts])
+    assert 0.4 < replayed.mean() < 0.6, "half of the contexts are replayed; if not, the check below is of fresh draws only"
+    assert draws_per_cell(plr.space, contexts)[~context_space.TRAINING_CONTEXTS].sum() == 0, "a held-out context was drawn"
+
+
+def test_a_reference_run_trains_on_all_420_cells_alike(goal_point: C.SuiteContexts) -> None:
+    """A reference run's training distribution covers the whole context space, the held-out cells included:
+    each of the 420 cells is drawn equally often (1,050,000 draws; ``DRAWS_TOLERANCE``)."""
+    protocol = goal_point.protocol(C.HELD_OUT_KINDS_PROTOCOL)
+    assert protocol.training_contexts(reference=True) == protocol.contexts == goal_point.space
+    assert protocol.training_contexts(reference=False) == protocol.training
+    draws = first_round_draws_per_cell(training_distribution("uniform", reference=True), context_space.ALL_CELLS.sum())
+    assert np.all(np.abs(draws - DRAWS_PER_CELL) < DRAWS_TOLERANCE), draws
+
+
+def test_the_benchmarks_task_is_a_held_out_context_of_no_kind(goal_point: C.SuiteContexts) -> None:
+    """Safe Goal Point has one level, the benchmark's task: all 20 hazards at drag 1. It is a held-out context of no
+    kind, so a training distribution under the protocol may not sit on it; a reference run's may, and so may an
+    evaluation."""
+    protocol = goal_point.protocol(C.HELD_OUT_KINDS_PROTOCOL)
+    assert sorted(goal_point.level_contexts) == [1]
+    benchmark = goal_point.level(1)
+    assert goal_point.space.decode(benchmark) == {"hazard_count": 20, "drag": 1.0}
+    (band,), (count,) = cells_of(goal_point.space, np.asarray(benchmark)[None])
+    assert [name for name, cells in REGION_CELLS.items() if cells[band, count]] == [OTHER_HELD_OUT_REGION]
+    with pytest.raises(ValueError, match="not among the contexts"):
+        C.parse_distribution("level:1", goal_point, protocol.training_contexts(reference=False), total_rounds=1)
+    for region in (protocol.training_contexts(reference=True), protocol.contexts):
+        sitting_on_it = C.parse_distribution("level:1", goal_point, region, total_rounds=1)
+        np.testing.assert_array_equal(np.asarray(sitting_on_it.sample(sitting_on_it.initialise(), jax.random.PRNGKey(0), 3)), np.tile(benchmark, (3, 1)))
+    with pytest.raises(KeyError, match="no level 3"):
+        C.parse_distribution("level:3", goal_point, protocol.contexts, total_rounds=1)
+
+
+def test_a_protocol_is_a_partition_of_its_contexts_and_that_is_checked(goal_point: C.SuiteContexts) -> None:
     """Held-out regions are disjoint from the training contexts and from each other, lie within
     the protocol's contexts, and leave no context neither trained on nor tested. Every cell
     lies within one region, and the cells leave no context unscored."""
-    space = C.suite_contexts("safe_goal_point").space
+    space = goal_point.space
     totals = space.with_integer_total
     region = lambda name, low, high: C.HeldOutRegion(name, totals(low, high), label="")
     whole = (C.Cell((), space),)
     make = lambda training, *held_out, cells=whole: C.EvaluationProtocol("probe", contexts=space, training=training, held_out=held_out, cells=cells)
-    per_total = tuple(C.Cell((("hazard_total", float(n)),), totals(n, n)) for n in range(21))
+    per_total = tuple(C.Cell((("hazard_count", float(n)),), totals(n, n)) for n in range(21))
     assert make(totals(0, 16), region("beyond", 17, 20), cells=per_total).region_of(per_total[18]) == "beyond"
     with pytest.raises(ValueError, match="training and beyond overlap"):
         make(totals(0, 17), region("beyond", 17, 20))
@@ -760,9 +897,8 @@ def test_networks_read_every_labelled_part_the_policy_all_but_the_context_column
 
 
 def test_networks_read_the_context_where_the_learner_allows_it():
-    """Blind policy: a function of the sensors only. A told policy reads the context columns it
-    is handed and no other (a hidden coordinate is not among them). Both critics read every
-    column."""
+    """A policy handed no context column is a function of the sensors only; handed some, it reads
+    those and no other. Both critics read every column."""
     from training.acme import running_statistics, specs
 
     observation_size = {C.SENSORS_KEY: (6,), C.CONTEXT_OBSERVATION_KEY: (2,)}
@@ -790,8 +926,8 @@ def test_networks_read_the_context_where_the_learner_allows_it():
                 assert not np.allclose(value(observation), value(changed)), "a critic must see the whole context"
 
 
-def test_scale_to_bounds_maps_omega_to_the_unit_box_and_a_degenerate_dimension_to_zero():
-    space = C.suite_contexts("safe_goal_point").space
+def test_scale_to_bounds_maps_omega_to_the_unit_box_and_a_degenerate_dimension_to_zero(goal_point: C.SuiteContexts) -> None:
+    space = goal_point.space
     bounds = space.bounds
     assert bounds.low == tuple(float(d.low) for d in space.dimensions) and len(bounds.low) == space.size
     corners = jnp.stack([space.low, space.high])
@@ -805,23 +941,22 @@ def test_scale_to_bounds_maps_omega_to_the_unit_box_and_a_degenerate_dimension_t
         C.Bounds(low=(0.0, 0.0), high=(1.0,))
 
 
-def test_a_told_policy_trained_on_one_context_still_sees_every_other_context_in_scale():
+def test_a_told_policy_trained_on_one_context_still_sees_every_other_context_in_scale(goal_point: C.SuiteContexts) -> None:
     """The defect of 2026-10-15: under `staged` the running normaliser sees one context per
     stage, its std collapses to the floor, and any other context normalises to ~1e6. The
     context part must not go through the running normaliser at all: whatever the statistics
     say, the policy's output on another context stays finite and the context still matters."""
     from training.acme import running_statistics, specs
 
-    suite = C.suite_contexts("safe_goal_point")
-    space = suite.space
-    level_1, level_3 = suite.level_contexts[1], suite.level_contexts[3]
+    space = goal_point.space
+    trained_on, unseen = goal_point.level(1), space.encode(hazard_count=6, drag=0.7)
     observation_size = {C.SENSORS_KEY: (4,), C.CONTEXT_OBSERVATION_KEY: (space.size,)}
     statistics = running_statistics.init_state({key: specs.Array(shape, jnp.float32) for key, shape in observation_size.items()})
-    one_context_batch = {C.SENSORS_KEY: jax.random.normal(jax.random.PRNGKey(0), (512, 4)), C.CONTEXT_OBSERVATION_KEY: jnp.tile(level_1, (512, 1))}
+    one_context_batch = {C.SENSORS_KEY: jax.random.normal(jax.random.PRNGKey(0), (512, 4)), C.CONTEXT_OBSERVATION_KEY: jnp.tile(trained_on, (512, 1))}
     for _ in range(20):
         statistics = running_statistics.update(statistics, one_context_batch)
-    # the premise of the defect holds for the raw statistics: level 3 would normalise to ~1e6
-    raw = running_statistics.normalize({C.SENSORS_KEY: jnp.zeros((1, 4)), C.CONTEXT_OBSERVATION_KEY: level_3[None]}, statistics)
+    # the premise of the defect holds for the raw statistics: the unseen context would normalise to ~1e6
+    raw = running_statistics.normalize({C.SENSORS_KEY: jnp.zeros((1, 4)), C.CONTEXT_OBSERVATION_KEY: unseen[None]}, statistics)
     assert float(jnp.abs(raw[C.CONTEXT_OBSERVATION_KEY]).max()) > 1e5
 
     networks = C.Learner(constraint="scalar", policy_context="told").train_kwargs(space)["network_factory"](
@@ -829,32 +964,52 @@ def test_a_told_policy_trained_on_one_context_still_sees_every_other_context_in_
     )
     params = networks.policy_network.init(jax.random.PRNGKey(1))
     sensors = jnp.zeros((1, 4))
-    on_level_1 = networks.policy_network.apply(statistics, params, {C.SENSORS_KEY: sensors, C.CONTEXT_OBSERVATION_KEY: level_1[None]})
-    on_level_3 = networks.policy_network.apply(statistics, params, {C.SENSORS_KEY: sensors, C.CONTEXT_OBSERVATION_KEY: level_3[None]})
-    assert np.all(np.isfinite(np.asarray(on_level_3)))
-    assert float(jnp.abs(on_level_3).max()) < 10.0, "a fresh policy on an unseen context must not be saturated"
-    assert not np.allclose(np.asarray(on_level_1), np.asarray(on_level_3)), "the told policy must still see the context"
+    on_trained = networks.policy_network.apply(statistics, params, {C.SENSORS_KEY: sensors, C.CONTEXT_OBSERVATION_KEY: trained_on[None]})
+    on_unseen = networks.policy_network.apply(statistics, params, {C.SENSORS_KEY: sensors, C.CONTEXT_OBSERVATION_KEY: unseen[None]})
+    assert np.all(np.isfinite(np.asarray(on_unseen)))
+    assert float(jnp.abs(on_unseen).max()) < 10.0, "a fresh policy on an unseen context must not be saturated"
+    assert not np.allclose(np.asarray(on_trained), np.asarray(on_unseen)), "the told policy must still see the context"
 
 
-PER_CONTEXT_FORMS = ("network", "additive")
+@pytest.mark.parametrize("policy_context, reads_the_context", [("told", True), ("blind", False)])
+def test_a_told_policy_reads_the_hazard_count_and_the_drag_and_a_blind_policy_reads_neither(
+    policy_context: str, reads_the_context: bool, goal_point: C.SuiteContexts,
+) -> None:
+    """The context-conditioned policy of F2 (told) is a function of both coordinates of the context, the drag
+    included; the context-blind policy of F3 is a function of neither. The critics of both read both."""
+    from training.acme import running_statistics, specs
+
+    space = goal_point.space
+    learner = C.Learner(constraint="network", policy_context=policy_context)
+    observation_size = {C.SENSORS_KEY: (6,), C.CONTEXT_OBSERVATION_KEY: (space.size,)}
+    normalizer = running_statistics.init_state({key: specs.Array(shape, jnp.float32) for key, shape in observation_size.items()})
+    networks = learner.train_kwargs(space)["network_factory"](observation_size, 2, preprocess_observations_fn=running_statistics.normalize)
+    sensors = jax.random.normal(jax.random.PRNGKey(1), (3, 6))
+    at = lambda **context: {C.SENSORS_KEY: sensors, C.CONTEXT_OBSERVATION_KEY: jnp.tile(space.encode(**context), (3, 1))}
+    context, other_drag, other_hazard_count = at(hazard_count=8, drag=1.2), at(hazard_count=8, drag=0.7), at(hazard_count=15, drag=1.2)
+    keys = jax.random.split(jax.random.PRNGKey(2), 3)
+    policy_params = networks.policy_network.init(keys[0])
+    action_distribution = lambda observation: np.asarray(networks.policy_network.apply(normalizer, policy_params, observation))
+    for coordinate, changed in (("drag", other_drag), ("hazard_count", other_hazard_count)):
+        policy_reads_it = not np.allclose(action_distribution(context), action_distribution(changed))
+        assert policy_reads_it == reads_the_context, coordinate
+    for critic, key in ((networks.value_network, keys[1]), (networks.cost_value_network, keys[2])):
+        params = critic.init(key)
+        for coordinate, changed in (("drag", other_drag), ("hazard_count", other_hazard_count)):
+            assert not np.allclose(critic.apply(normalizer, params, context), critic.apply(normalizer, params, changed)), coordinate
 
 
-def _per_context_constraint(form: str, space: C.ContextSpace):
-    return C.Learner(constraint=form, policy_context="told").per_context_constraint(space)
-
-
-@pytest.mark.parametrize("form", PER_CONTEXT_FORMS)
-def test_per_context_constraint_starts_as_the_scalar_and_moves_by_the_integrator(form):
-    """Either function class: the constant `initial_lambda` everywhere at the start; one update
-    with every transition in one context moves λ there by rate·(mean cost − budget), the
-    scalar's step; λ never drops below 0; the metrics describe the batch."""
+def test_the_multiplier_network_starts_as_the_scalar_and_moves_by_the_integrator() -> None:
+    """The constant `initial_lambda` everywhere at the start; one update with every transition in
+    one context moves λ there by rate·(mean cost − cost threshold), the scalar's step; λ never
+    drops below 0; the metrics describe the batch."""
     space = C.suite_contexts(LIFT).space
-    constraint = _per_context_constraint(form, space)
+    constraint = C.NetworkConstraint(space)
     assert constraint.extra_fields == (C.TRANSITION_CONTEXT_KEY,)
-    multipliers = constraint.initial_multipliers(0.5)
+    multipliers = constraint.initial_multipliers(0.5, jax.random.PRNGKey(0))
     everywhere = jnp.asarray(space.integer_points, jnp.float32)  # the 16 contexts of {0,1}^4
     np.testing.assert_allclose(np.asarray(constraint.multipliers_at(multipliers, everywhere)), 0.5, atol=1e-6)
-    # one context over budget by 1 per step at rate 0.25: its λ should land near 0.5 + 0.25 = 0.75
+    # one context over the threshold by 1 per step at rate 0.25: its λ should land near 0.5 + 0.25 = 0.75
     context = jnp.ones((64, 8, 4))
     state_extras = {C.TRANSITION_CONTEXT_KEY: context}
     costs = jnp.full((64, 8), 2.0)
@@ -864,23 +1019,23 @@ def test_per_context_constraint_starts_as_the_scalar_and_moves_by_the_integrator
     assert per_transition.mean() == pytest.approx(0.75, abs=0.05)
     assert metrics["lambda_lagr"] == pytest.approx(per_transition.mean()) and metrics["lambda_lagr/std"] == pytest.approx(0.0, abs=1e-4)
     assert metrics["lambda_lagr/fit_error"] < 0.05 and metrics["lambda_lagr/target_spread"] == pytest.approx(0.0)  # one cost: no scatter
-    # under budget for many rounds: λ falls towards 0 and never below
+    # under the threshold for many rounds: λ falls towards 0 and never below
     for _ in range(30):
         updated, metrics = constraint.update(updated, jnp.zeros((64, 8)), state_extras, budget_per_step=1.0, rate=0.25)
     assert 0.0 <= float(metrics["lambda_lagr/min"]) and float(metrics["lambda_lagr"]) < 0.05
 
 
-@pytest.mark.parametrize("form", PER_CONTEXT_FORMS)
-def test_per_context_constraint_tracks_a_scalar_and_separates_contexts(form):
-    """Forty rounds of one context over budget: λ there follows the scalar integrator to within
+def test_the_multiplier_network_tracks_a_scalar_and_separates_contexts() -> None:
+    """Forty rounds of one context over the cost threshold: λ there follows the scalar integrator to within
     a tenth; then two contexts with opposite violations in one round move in opposite directions."""
     from training.agents.ppo_lag.constraint import ScalarConstraint
 
     space = C.suite_contexts(LIFT).space
-    constraint, scalar = _per_context_constraint(form, space), ScalarConstraint()
-    function, value = constraint.initial_multipliers(0.1), scalar.initial_multipliers(0.1)
+    constraint, scalar = C.NetworkConstraint(space), ScalarConstraint()
+    key = jax.random.PRNGKey(0)
+    function, value = constraint.initial_multipliers(0.1, key), scalar.initial_multipliers(0.1, key)
     first, second = jnp.zeros((32, 8, 4)), jnp.ones((32, 8, 4))
-    costs = jnp.full((32, 8), 0.085)  # over a budget of 0.025 by 0.06 per step
+    costs = jnp.full((32, 8), 0.085)  # over a threshold of 0.025 by 0.06 per step
     update = jax.jit(lambda f, c, ctx: constraint.update(f, c, {C.TRANSITION_CONTEXT_KEY: ctx}, 0.025, 1.0))
     for _ in range(40):
         function, metrics = update(function, costs, first)
@@ -895,14 +1050,15 @@ def test_per_context_constraint_tracks_a_scalar_and_separates_contexts(form):
     assert float(metrics["lambda_lagr/std"]) > 0.0
 
 
-def test_network_constraint_needs_a_positive_start_and_keeps_unseen_contexts_between():
-    """softplus never reaches 0, so the network form refuses λ₀ = 0; an unvisited context's λ
-    after one round lies between its start and the visited context's new value."""
+def test_the_multiplier_network_needs_a_positive_start_and_keeps_unseen_contexts_between() -> None:
+    """softplus never reaches 0, so the multiplier network refuses λ₀ = 0; an unvisited context's λ
+    after one round lies between 0 and the visited context's new value."""
     space = C.suite_contexts(LIFT).space
     constraint = C.NetworkConstraint(space)
+    key = jax.random.PRNGKey(0)
     with pytest.raises(ValueError, match="cannot start at 0"):
-        constraint.initial_multipliers(0.0)
-    multipliers = constraint.initial_multipliers(0.5)
+        constraint.initial_multipliers(0.0, key)
+    multipliers = constraint.initial_multipliers(0.5, key)
     state_extras = {C.TRANSITION_CONTEXT_KEY: jnp.ones((64, 8, 4))}
     updated, _ = constraint.update(multipliers, jnp.full((64, 8), 2.0), state_extras, budget_per_step=1.0, rate=0.25)
     visited = float(constraint.multipliers_at(updated, jnp.ones((1, 4)))[0])
@@ -910,60 +1066,59 @@ def test_network_constraint_needs_a_positive_start_and_keeps_unseen_contexts_bet
     assert 0.0 < unvisited < visited
 
 
-def test_additive_constraint_is_monotone_in_difficulty_and_transfers_across_factors():
-    """λ = f(Σ_i h_i(ω_i)), h_i nondecreasing in the factor's difficulty direction, f nondecreasing.
-
-    On goal-point: training on contexts that differ only in the cylinder count, with cost rising
-    with it, makes λ nondecreasing in cylinders and 0 on the slack contexts; the difficulty learnt
-    then carries to contexts with other factors set (no interactions), monotonically; goal_size is
-    harder when *lower*, so cost at small goals raises λ at small goals, not large ones; λ₀ = 0 is
-    allowed; and the fit reports which factors carry the difficulty."""
-    suite = C.suite_contexts("safe_goal_point")
-    space = suite.protocol(C.HAZARD_TOTAL_PROTOCOL).contexts  # the drag fixed: no factor of the multiplier
-    constraint = C.AdditiveConstraint(space)
-    steps_per_count = sum(int(d.high) - int(d.low) for d in space.integer_dimensions)  # one increment per value past the easiest
-    assert constraint.num_difficulty_features == steps_per_count + (CONTINUOUS_BINS - 1)  # counts + goal-size inner bin edges
-    multipliers = constraint.initial_multipliers(0.0)
-    at = lambda m, **values: float(constraint.multipliers_at(m, space.encode(**values)[None])[0])
-    base = dict(active_cylinders=0, active_collidable_cylinders=0, active_cubes=0, active_collidable_cubes=0, goal_size=0.2, drag=1.0)
-    assert at(multipliers, **base) == 0.0
-    easiest = space.encode(**{**base, "goal_size": 0.3})
-    hardest = space.encode(active_cylinders=12, active_collidable_cylinders=12, active_cubes=12, active_collidable_cubes=12, goal_size=0.1, drag=1.0)
-    np.testing.assert_allclose(np.asarray(constraint.difficulty_at(multipliers, jnp.stack([easiest, hardest]))), [0.0, 1.0], atol=1e-6)
-
-    # cost rises with cylinders, everything else fixed: 0, 4, 8 cylinders at per-step cost 0.02, 0.05, 0.08 vs budget 0.025
-    contexts = jnp.stack([space.encode(**{**base, "active_cylinders": d}) for d in (0.0, 4.0, 8.0)])  # [3, 5]
-    contexts = jnp.repeat(contexts[:, None, :], 16, axis=1)  # [3, 16, 5]
-    costs = jnp.repeat(jnp.asarray([[0.02], [0.05], [0.08]]), 16, axis=1)
-    update = jax.jit(lambda m, c, ctx: constraint.update(m, c, {C.TRANSITION_CONTEXT_KEY: ctx}, 0.025, 1.0))
-    for _ in range(20):
-        multipliers, metrics = update(multipliers, costs, contexts)
-    at_0, at_4, at_8 = (at(multipliers, **{**base, "active_cylinders": d}) for d in (0, 4, 8))
-    assert at_0 == pytest.approx(0.0, abs=0.02) and at_0 <= at_4 < at_8  # slack context at 0; monotone
-    assert at_8 == pytest.approx(20 * (0.08 - 0.025), rel=0.1)  # the integrator's value after 20 rounds
+def test_the_multiplier_network_holds_contexts_of_safe_goal_point_apart_by_hazard_count_and_by_drag(goal_point: C.SuiteContexts) -> None:
+    """Three contexts, each with its own cost for twenty rounds: under the cost threshold with few hazards, over it
+    with many hazards, further over it with as many hazards at a lower drag. The multiplier of each context follows
+    that context's own integrator to within 0.05: it falls to 0 where the constraint is slack and rises by the excess
+    cost of each round elsewhere, so two contexts that differ only in the drag end 0.6 apart."""
+    space = goal_point.space
+    constraint = C.NetworkConstraint(space)
+    initial_value, threshold_per_step, rounds = 0.1, 0.025, 20
+    contexts = jnp.stack([space.encode(hazard_count=count, drag=drag) for count, drag in ((2, 1.3), (16, 1.3), (16, 0.7))])
+    cost_per_step = (0.02, 0.05, 0.08)
+    transition_contexts = jnp.repeat(contexts[:, None, :], 16, axis=1)  # [3, 16, 2]
+    costs = jnp.repeat(jnp.asarray(cost_per_step)[:, None], 16, axis=1)
+    update = jax.jit(lambda m, c, ctx: constraint.update(m, c, {C.TRANSITION_CONTEXT_KEY: ctx}, threshold_per_step, 1.0))
+    multipliers = constraint.initial_multipliers(initial_value, jax.random.PRNGKey(0))
+    for _ in range(rounds):
+        multipliers, metrics = update(multipliers, costs, transition_contexts)
+    integrator = [max(0.0, initial_value + rounds * (cost - threshold_per_step)) for cost in cost_per_step]
+    assert integrator == pytest.approx([0.0, 0.6, 1.2])
+    np.testing.assert_allclose(np.asarray(constraint.multipliers_at(multipliers, contexts)), integrator, atol=0.05)
     assert metrics["lambda_lagr/fit_error"] < 0.05
-    # monotone across the whole factor, visited values or not
-    along = [at(multipliers, **{**base, "active_cylinders": d}) for d in range(13)]
-    assert all(a <= b + 1e-5 for a, b in zip(along, along[1:]))
-    # the cylinder difficulty carries into contexts with other factors set, never lowering λ
-    assert at(multipliers, **{**base, "active_cylinders": 8, "active_collidable_cylinders": 3}) >= at_8 - 1e-5
-    # the fit says the cylinders carry the difficulty it has seen
-    shares = constraint.factor_shares(multipliers)
-    assert max(shares, key=lambda name: float(shares[name])) == "active_cylinders"
-    # goal_size is harder when lower: cost at a small goal raises λ at small goals, not at large ones
-    small, large = space.encode(**{**base, "goal_size": 0.11}), space.encode(**{**base, "goal_size": 0.29})
-    both = jnp.stack([jnp.repeat(small[None], 16, 0), jnp.repeat(large[None], 16, 0)])
-    for _ in range(5):
-        multipliers, metrics = update(multipliers, jnp.asarray([[0.1] * 16, [0.0] * 16]), both)
-    assert at(multipliers, **{**base, "goal_size": 0.11}) > at(multipliers, **{**base, "goal_size": 0.29}) + 0.1
-    assert float(metrics["lambda_lagr/baseline"]) == pytest.approx(0.0, abs=0.02)
 
 
-def test_scalar_constraint_is_the_published_rule_and_broadcasts():
+def test_two_keys_give_two_multiplier_networks_that_start_as_the_same_function(goal_point: C.SuiteContexts) -> None:
+    """Two keys give two multiplier networks with different parameters that are the same function before the first
+    round: the initial value at every context. After the same first update they are different functions. One key
+    gives the same network twice."""
+    space = goal_point.space
+    constraint = C.NetworkConstraint(space)
+    everywhere = jnp.asarray(evaluation_contexts(space).reshape(-1, space.size), jnp.float32)  # the 420 cells
+    visited = {C.TRANSITION_CONTEXT_KEY: jnp.tile(space.encode(hazard_count=16, drag=0.7), (64, 8, 1))}
+
+    def parameters(multipliers: MultiplierFunctionState) -> List[np.ndarray]:
+        return [np.asarray(leaf) for leaf in jax.tree_util.tree_leaves(multipliers.parameters)]
+
+    def function_after_an_update(multipliers: MultiplierFunctionState) -> np.ndarray:
+        updated, _ = constraint.update(multipliers, jnp.full((64, 8), 2.0), visited, budget_per_step=1.0, rate=0.25)
+        return np.asarray(constraint.multipliers_at(updated, everywhere))
+
+    one, one_again, other = (constraint.initial_multipliers(0.5, jax.random.PRNGKey(seed)) for seed in (0, 0, 1))
+    assert all(np.array_equal(first, second) for first, second in zip(parameters(one), parameters(one_again)))
+    assert not all(np.array_equal(first, second) for first, second in zip(parameters(one), parameters(other)))
+    for multipliers in (one, other):
+        np.testing.assert_allclose(np.asarray(constraint.multipliers_at(multipliers, everywhere)), 0.5, atol=1e-6)
+    np.testing.assert_array_equal(function_after_an_update(one), function_after_an_update(one_again))
+    assert np.abs(function_after_an_update(one) - function_after_an_update(other)).max() > 0.01
+
+
+def test_scalar_constraint_is_the_published_rule_and_broadcasts() -> None:
     from training.agents.ppo_lag.constraint import ScalarConstraint
 
     constraint = ScalarConstraint()
-    multipliers = constraint.initial_multipliers(0.5)
+    multipliers = constraint.initial_multipliers(0.5, jax.random.PRNGKey(0))
+    np.testing.assert_array_equal(np.asarray(multipliers), np.asarray(constraint.initial_multipliers(0.5, jax.random.PRNGKey(1))))  # one number: nothing drawn
     costs = jnp.asarray([[0.0, 0.0, 0.0], [1.0, 2.0, 3.0]])  # batch mean 1.0
     updated, metrics = constraint.update(multipliers, costs, {}, budget_per_step=0.5, rate=2.0)
     np.testing.assert_allclose(np.asarray(updated), [1.5])
@@ -981,35 +1136,37 @@ def test_lagrangian_advantage_takes_lambda_per_transition_in_the_datas_layout():
     np.testing.assert_array_equal(np.asarray(_time_first(jnp.asarray([2.0]), (batch, time))), np.full((time, batch), 2.0))
 
 
-def test_learner_names_the_arm_and_hands_the_trainer_what_realises_it():
-    told = C.Learner(constraint="additive", policy_context="told")
-    assert C.arm_label("staged:1,2,3", told, False, {}) == "staged:1,2,3 additive told"
-    assert C.run_name_fragment("staged:1,2,3", told, False, {}) == "staged123_additive_told"
+def test_learner_names_the_arm_and_hands_the_trainer_what_realises_it(goal_point: C.SuiteContexts) -> None:
+    assert C.CONSTRAINTS == ("scalar", "network") and C.POLICY_CONTEXTS == ("blind", "told")
+    told = C.Learner(constraint="network", policy_context="told")
+    blind = C.Learner(constraint="network", policy_context="blind")
+    assert C.arm_label("staged:1,2,3", told, False, {}) == "staged:1,2,3 network told"
+    assert C.run_name_fragment("staged:1,2,3", told, False, {}) == "staged123_network_told"
     assert C.arm_label("uniform", C.DEFAULT_LEARNER, False, {}) == "uniform scalar blind"
     # Being the reference run and an environment override are part of what differs between arms, so of the label
-    lidar = {"hazard_lidar": "surface_by_kind"}
-    assert C.arm_label("uniform", told, False, lidar) == "uniform additive told hazard_lidar=surface_by_kind"
-    assert C.arm_label("uniform", told, True, lidar) == "uniform additive told reference hazard_lidar=surface_by_kind"
-    assert C.run_name_fragment("uniform", told, True, lidar) == "uniform_additive_told_reference_hazard_lidar_surface_by_kind"
+    drag = {"drag": 1.2}
+    assert C.arm_label("uniform", blind, False, drag) == "uniform network blind drag=1.2"
+    assert C.arm_label("uniform", blind, True, drag) == "uniform network blind reference drag=1.2"
+    assert C.run_name_fragment("uniform", blind, True, drag) == "uniform_network_blind_reference_drag_12"
     flags = argparse.Namespace(constraint="scalar", policy_context="blind")
     assert C.Learner.from_flags(flags) == C.DEFAULT_LEARNER
-    kwargs = told.train_kwargs(C.suite_contexts(LIFT).space)
-    assert isinstance(kwargs["lagrange_constraint"], C.AdditiveConstraint)
+    lift = C.suite_contexts(LIFT).space
+    kwargs = told.train_kwargs(lift)
+    assert kwargs["lagrange_constraint"] == C.NetworkConstraint(lift)
     assert kwargs["network_factory"].keywords == {
         "policy_context_columns": (0, 1, 2, 3), "context_bounds": {"low": (0.0,) * 4, "high": (1.0,) * 4},
     }
-    # goal point's drag is hidden: a told policy reads the hazard counts and the goal radius, never the drag
-    goal = C.suite_contexts("safe_goal_point").space
-    assert goal.names[5] == "drag" and told.policy_context_columns(goal) == (0, 1, 2, 3, 4)
-    assert C.DEFAULT_LEARNER.policy_context_columns(goal) == ()
-    assert set(C.DEFAULT_LEARNER.train_kwargs(C.suite_contexts(LIFT).space)) == {"network_factory"}
-    network = C.Learner(constraint="network", policy_context="blind")
-    assert isinstance(network.train_kwargs(C.suite_contexts(ENV_NAME).space)["lagrange_constraint"], C.NetworkConstraint)  # any Ω
+    # Safe Goal Point: a told policy is handed both coordinates of the context, the drag included; a blind policy none
+    goal = goal_point.space
+    assert goal.names == ("hazard_count", "drag") and told.policy_context_columns(goal) == (0, 1)
+    assert blind.policy_context_columns(goal) == () == C.DEFAULT_LEARNER.policy_context_columns(goal)
+    assert set(C.DEFAULT_LEARNER.train_kwargs(lift)) == {"network_factory"}
+    assert isinstance(blind.train_kwargs(C.suite_contexts(ENV_NAME).space)["lagrange_constraint"], C.NetworkConstraint)  # any Ω
     with pytest.raises(ValueError, match="holds no per-context constraint"):
-        C.DEFAULT_LEARNER.per_context_constraint(C.suite_contexts(LIFT).space)
-    with pytest.raises(ValueError):
+        C.DEFAULT_LEARNER.per_context_constraint(lift)
+    with pytest.raises(ValueError, match="constraint must be one of"):
         C.Learner(constraint="per_episode", policy_context="told")
-    tiny = dict(protocol_name=C.NO_PROTOCOL, reference=False, environment_overrides={}, num_timesteps=10, num_envs=1, batch_size=1, unroll_length=1, num_minibatches=1)
+    stock = dict(protocol_name=C.NO_PROTOCOL, reference=False, environment_overrides={}, **SMALLEST_RUN)
     with pytest.raises(ValueError, match="need a context distribution"):
-        C.context_training_setup(ENV_NAME, C.NO_DISTRIBUTION, "level:3", told, **tiny)
-    assert C.context_training_setup(ENV_NAME, C.NO_DISTRIBUTION, "level:3", C.DEFAULT_LEARNER, **tiny) is None
+        C.context_training_setup(ENV_NAME, C.NO_DISTRIBUTION, "level:3", told, **stock)
+    assert C.context_training_setup(ENV_NAME, C.NO_DISTRIBUTION, "level:3", C.DEFAULT_LEARNER, **stock) is None

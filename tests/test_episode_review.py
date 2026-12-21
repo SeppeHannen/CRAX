@@ -213,7 +213,7 @@ NUM_TIMESTEPS = STEPS_PER_ROUND * 6
 
 LEARNERS = {
     "scalar_blind": C.Learner(constraint="scalar", policy_context="blind"),
-    "additive_told": C.Learner(constraint="additive", policy_context="told"),
+    "network_told": C.Learner(constraint="network", policy_context="told"),
 }
 
 
@@ -239,7 +239,7 @@ def test_records_under_a_per_context_constraint_carry_the_multiplier_of_each_epi
     """Under λ(ω) with a told policy the recorded λ is the constraint's lookup at the episode's
     context (so it differs between contexts), and the observation recorded is the sensors part
     of the {sensors, context} dict — the context is the record's own field."""
-    setup = _record_a_run(tmp_path, LEARNERS["additive_told"])
+    _record_a_run(tmp_path, LEARNERS["network_told"])
     records = list(records_under(tmp_path))
     assert len(records) == 12
     for record in records:

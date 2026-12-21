@@ -1,29 +1,27 @@
 """Score a group's trained policies on the cells of their evaluation protocol.
 
-    .venv/bin/python -m training.score --group goal_point_hazard_total_500M
+    .venv/bin/python -m training.score --group <wandb_group>
 
 For every finished run of the W&B group, the final checkpoint is fetched and the
 policy is rolled out for ``--episodes`` whole episodes in every **cell** of the
 run's evaluation protocol (:class:`~training.contexts.protocol.Cell`: one hazard
-total, one band of drag, ...). The result is one table per run,
+count, one band of drag, ...). The result is one table per run,
 ``runs/scores/<group>/<run>.csv``, with one row per cell: which region the cell
 lies in (``training`` or a held-out region), the mean return, and the cost as
 its mean, its median and the share of episodes over the budget. A run whose
-table exists is not scored again. ``scripts/analysis/generalization_figures.py``
-draws the figures from these tables.
+table exists is not scored again.
 
 The evaluations a run logs while it trains (``evaluation/<region>/*``) average
-over a whole region. An average can hide one hazard total over the budget and
-another under it; the cells are what the generalization evaluation reports
-(``docs/archive/design/generalization_evaluation.md``, *Measurement*).
+over a whole region. An average can hide one cell over the cost threshold and
+another under it; the cells are what a per-context constraint is judged on.
 
 **One compiled program per run.** A context is a value, so every cell is rolled
 out at once: the contexts are drawn here, uniformly within each cell, and
 assigned one per slot (:class:`~training.contexts.AssignedContexts`). Every run
 of a group is scored on the same contexts with the same keys. The rollout
 therefore simulates ``cells × --episodes`` robots at once, which has to fit on
-the GPU: 2,688 for the 21 hazard totals at the default 128 episodes; for the
-combination's 210 cells pass ``--episodes 32`` (6,720, fewer than a training run's 8,192).
+the GPU: for the 420 cells of Safe Goal Point's protocol pass ``--episodes 16``
+(6,720, fewer than a training run's 8,192).
 
 **Same policy, same code.** Checkpoint, networks and policy are a replay's
 (``training/replay.py``): the run's own sampling or deterministic policy, and a

@@ -6,9 +6,8 @@ critics always read every part: the cost critic has to estimate cost per context
 for a per-context constraint to be about something, and a critic exists only in
 training, so what a deployed robot would know is no concern. The policy reads
 every other part, and of the context the columns it is handed: none when it is
-blind; when it is *told*, the coordinates a deployed robot could know — the
-input it needs to hold a different reward–cost trade-off per context
-(``docs/archive/design/contextual_learner.md`` §2). A new labelled part is read by
+blind; all of them when it is *told* — the input it needs to hold a different
+reward–cost trade-off per context. A new labelled part is read by
 every network without a change here.
 
 Each network is Brax's MLP over the concatenation of its parts, each scaled its

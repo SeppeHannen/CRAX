@@ -12,7 +12,7 @@ Usage:
 
 import os
 from abc import ABC, abstractmethod
-from typing import Dict, List, Literal, Optional, Sequence, Tuple, get_args
+from typing import Dict, List, Optional, Tuple
 
 import jax
 import mujoco
@@ -36,27 +36,12 @@ from crax.envs.env_utils import (
     base_xml_file_path,
     choose_valid_position_shape_aware,
 )
-from crax.envs.hazards import HazardGroup, _type_defaults_from_registry, compute_hazard_costs
+from crax.envs.hazards import HazardGroup, HazardSplits, _type_defaults_from_registry, compute_hazard_costs
 from crax.io import mjcf
 
-HazardLidar = Literal["centre", "surface_by_kind"]
-"""How the hazard lidar reads the hazards (``SafeGoal.__init__``, ``hazard_lidar``).
 
-``centre`` (the benchmark's): one array of ``lidar_bins`` sectors; a hazard's reading is the
-closeness of its *centre*, ``(max_dist − d) / max_dist``, in the sector its centre falls in
-(aliased into the two neighbours); the maximum over hazards of every kind. Kind, extent and
-clearance are not in it: a flat disc the agent may cross and a solid cylinder it cannot read
-the same.
-
-``surface_by_kind``: two arrays of ``lidar_bins`` sectors, the first over the passable
-hazards (not collidable), the second over the solid ones. A hazard's reading is the
-closeness of its *surface*, ``(max_dist − max(d − r, 0)) / max_dist`` with ``r`` its
-footprint radius (the keepout radius placement uses), and it fills every sector within the
-angle it subtends, ``asin(r / d)``, fading over one sector beyond. What a range sensor would
-return, per kind: two solid surfaces 0.1 m away on either side read as a closed gap.
-Adopted for the cost-tail experiment (``docs/archive/experiments/2026-10-19_goal_point_cost_tail_500M.md``); changes the observation from 62 to 78 entries.
-"""
-HAZARD_LIDARS: Tuple[str, ...] = get_args(HazardLidar)
+# Which hazards are in the arena this episode, ``[num_hazards]`` of 0/1, in ``state.info``: drawn at reset.
+HAZARD_ACTIVATION_KEY = "hazard_activation"
 
 
 class SafeGoal(PipelineEnv, ABC):
@@ -64,12 +49,16 @@ class SafeGoal(PipelineEnv, ABC):
     Abstract Safe Goal Navigation Environment
 
     A navigation environment with:
-    - Configurable number of hazards
     - Goal resetting mechanism when goal is reached
     - Safety costs for hazard collisions
     - Rich sensor suite
-    - Dual lidar system with separate goal and hazard detection
+    - A goal lidar and a hazard lidar that reads flat and solid hazards apart
     - Agent-centric observations
+
+    The context of an episode (``crax/envs/context.py``) is ``(hazard_count, drag)``. The hazard
+    count is how many of the model's hazards are in the arena; which of them, that is how many of
+    each kind, is drawn when the episode starts, uniformly among the splits of the count over the
+    kinds, and belongs to the layout. The drag multiplies the damping of the agent's slide joints.
 
     Subclasses must implement agent-specific configuration.
     """
@@ -135,7 +124,6 @@ class SafeGoal(PipelineEnv, ABC):
             lidar_max_dist: float = 3.0,
             lidar_alias: bool = True,
             hazard_compass_k: int = 8,
-            hazard_lidar: HazardLidar = "centre",
             # Placement settings
             placement_extents: Tuple[float, float, float, float] = (-2.5, -2.5, 2.5, 2.5),
             agent_keepout: Optional[float] = None,
@@ -153,9 +141,9 @@ class SafeGoal(PipelineEnv, ABC):
             goal_collidable: bool = False,
             # Hazard settings - list of specs: {type, count, size, height, collidable, density}
             hazard_specs: Optional[List[Dict]] = None,
-            # How many hazards of each spec are active by default, in spec order;
-            # None = all of them. The rest are parked (docs/archive/design/hazard_activation.md).
-            active_hazard_counts: Optional[Sequence[int]] = None,
+            # How many hazards are in the arena by default; None = all of the model's.
+            # The rest are parked (docs/archive/design/hazard_activation.md).
+            hazard_count: Optional[int] = None,
             # Debug
             debug: bool = False,
             **kwargs,
@@ -210,8 +198,7 @@ class SafeGoal(PipelineEnv, ABC):
         goals = self._goal_manager.goals
         hazards = self._hazard_manager.hazards
 
-        # Per-object keepouts (no margin; margin is handled in placement math).
-        # The goal's keepout is its radius, which is the context's goal_size (see reset).
+        # Per-object keepouts (no margin; margin is handled in placement math). A goal's keepout is its radius.
         self._hazard_keepouts = jp.array(
             [h.get_keepout_radius() for h in hazards], dtype=jp.float32
         )
@@ -235,7 +222,7 @@ class SafeGoal(PipelineEnv, ABC):
         self._hazard_half_extents = jp.stack(half_ext) if len(hazards) > 0 else jp.zeros((0, 2))
         self._hazard_radii = jp.array(radii) if len(hazards) > 0 else jp.zeros((0,))
 
-        # For goal reachability checks (the cylinder radius is the context's goal_size)
+        # For goal reachability checks
         packed = [g.encode_static_params() for g in goals]
         self._goal_type_ids = jp.array([p.type_id for p in packed], dtype=jp.int32)
         self._goal_box_he = jp.array([p.half_extents_xy for p in packed], dtype=jp.float32)
@@ -368,10 +355,7 @@ class SafeGoal(PipelineEnv, ABC):
         self._lidar_num_bins = lidar_bins
         self._lidar_max_dist = lidar_max_dist
         self._hazard_compass_k = hazard_compass_k
-        if hazard_lidar not in HAZARD_LIDARS:
-            raise ValueError(f"{type(self).__name__}: hazard_lidar must be one of {HAZARD_LIDARS}, got {hazard_lidar!r}")
-        self._hazard_lidar: HazardLidar = hazard_lidar
-        # What the surface lidar needs per hazard: its footprint and whether it is solid.
+        # What the hazard lidar needs per hazard: its footprint and whether it is solid.
         self._hazard_is_solid = jp.array([h.collidable for h in hazards], dtype=jp.bool_)
 
         # Placement
@@ -382,19 +366,21 @@ class SafeGoal(PipelineEnv, ABC):
         self._max_placement_attempts = max_placement_attempts
         self._max_layout_attempts = max_layout_attempts
 
-        # The context (crax/envs/context.py, docs/archive/design/hazard_activation.md): how many
-        # hazards of each variable group are active this episode, and the goal's radius.
-        # The constructor's specs are the default context: every hazard active, this goal_size.
         if goal_type != 'cylinder':
-            raise ValueError(
-                f"{type(self).__name__}: the context's goal_size is the radius of the cylinder goals; "
-                f"got goal_type={goal_type!r} (crax/envs/difficulty.py uses cylinders at every level)"
-            )
-        self._goal_size = float(goal_size)
+            raise ValueError(f"{type(self).__name__}: goal_size is the radius of a cylinder goal; got goal_type={goal_type!r}")
+        self._goal_radii = jp.full((self._num_goals,), float(goal_size), dtype=jp.float32)
+
+        # The context (crax/envs/context.py): how many hazards are in the arena this episode, and the drag.
+        # The constructor's values are the default context.
         if drag <= 0.0:
             raise ValueError(f"{type(self).__name__}: drag multiplies the slide joints' damping and must be positive, got {drag}")
         self._drag = float(drag)
-        self._active_hazard_counts = self._hazard_manager.validate_active_counts(type(self).__name__, active_hazard_counts)
+        if hazard_count is None:
+            hazard_count = self._num_hazards
+        if not 0 <= hazard_count <= self._num_hazards:
+            raise ValueError(f"{type(self).__name__}: hazard_count {hazard_count} but the model has {self._num_hazards} hazards")
+        self._hazard_count = int(hazard_count)
+        self._hazard_splits = HazardSplits.of(self.hazard_groups)
 
         if self._debug:
             print(
@@ -409,28 +395,19 @@ class SafeGoal(PipelineEnv, ABC):
 
     @property
     def hazard_groups(self) -> List[HazardGroup]:
-        """The hazard groups whose active count the context sets, in context order."""
+        """The hazard groups of the model, one per kind: the context's hazard count is split over them at reset."""
         return self._hazard_manager.groups
 
-    @property
-    def CONTEXT_PARAMETERS(self) -> Tuple[str, ...]:  # noqa: N802 — the name is the protocol's (crax/envs/context.py)
-        """One active-count dimension per variable hazard group, then the goal's radius and the drag."""
-        return tuple(group.context_name for group in self.hazard_groups) + ("goal_size", "drag")
+    CONTEXT_PARAMETERS: Tuple[str, ...] = ("hazard_count", "drag")
 
     def default_context(self) -> jax.Array:
-        counts = {
-            group.context_name: float(count)
-            for group, count in zip(self.hazard_groups, self._active_hazard_counts)
-        }
-        return context.encode(self, **counts, goal_size=self._goal_size, drag=self._drag)
+        return context.encode(self, hazard_count=self._hazard_count, drag=self._drag)
 
-    def _hazard_activation(self, episode_context: jax.Array) -> jax.Array:
-        """``[num_hazards]`` of 0/1 for this episode, from the context's per-group counts (its leading entries)."""
-        return self._hazard_manager.activation_from_counts(episode_context[: len(self.hazard_groups)])
-
-    def _goal_radius(self, episode_context: jax.Array) -> jax.Array:
-        """This episode's goal radius, ``[num_goals]``: every goal is a cylinder of the context's goal_size."""
-        return jp.broadcast_to(episode_context[self.CONTEXT_PARAMETERS.index("goal_size")], (self._num_goals,))
+    def _draw_hazard_activation(self, rng: jax.Array, episode_context: jax.Array) -> jax.Array:
+        """``[num_hazards]`` of 0/1 for a new episode: the context's hazard count split over the hazard
+        kinds, every admissible split equally likely, and the first hazards of each kind active."""
+        hazard_count = jp.round(episode_context[self.CONTEXT_PARAMETERS.index("hazard_count")]).astype(jp.int32)
+        return self._hazard_manager.activation_from_counts(self._hazard_splits.draw(rng, hazard_count))
 
     def _system_in(self, episode_context: jax.Array) -> System:
         """The physics of this episode: the model with its slide joints' damping multiplied by the
@@ -445,7 +422,7 @@ class SafeGoal(PipelineEnv, ABC):
 
     def reset_with_context(self, rng: jp.ndarray, episode_context: jax.Array) -> State:
         """Reset the environment with constrained placement using JAX control flow."""
-        rng, rng1, rng2, rng_layout = jax.random.split(rng, 4)
+        rng, rng1, rng2, rng_layout, rng_split = jax.random.split(rng, 5)
 
         # Randomize initial position with small noise
         low, hi = -self._reset_noise_scale, self._reset_noise_scale
@@ -467,8 +444,8 @@ class SafeGoal(PipelineEnv, ABC):
         data = self.pipeline_init(qpos, qvel)
         agent_pos = data.xpos[self._agent_body]
 
-        activation = self._hazard_activation(episode_context)
-        goal_radius = self._goal_radius(episode_context)
+        activation = self._draw_hazard_activation(rng_split, episode_context)
+        goal_radius = self._goal_radii
 
         # Build layout: goals then hazards using lax.scan
         num_candidates = self._max_placement_attempts
@@ -527,6 +504,7 @@ class SafeGoal(PipelineEnv, ABC):
             context.CONTEXT_KEY: episode_context,
             "goal_positions": goal_positions,
             "hazard_positions": hazard_positions,
+            HAZARD_ACTIVATION_KEY: activation,
             "step_count": 0,
             "last_dist_goal": initial_dist_goal,
             "cost": 0.0,
@@ -550,8 +528,8 @@ class SafeGoal(PipelineEnv, ABC):
         hazard_positions = state.info['hazard_positions']
         goal_positions = state.info['goal_positions']
         last_dist_goal = state.info['last_dist_goal']
-        activation = self._hazard_activation(state.info[context.CONTEXT_KEY])
-        goal_radius = self._goal_radius(state.info[context.CONTEXT_KEY])
+        activation = state.info[HAZARD_ACTIVATION_KEY]
+        goal_radius = self._goal_radii
 
         # ============================== GOAL REWARDS ==============================
 
@@ -800,11 +778,11 @@ class SafeGoal(PipelineEnv, ABC):
         - gyro (3 values)
         - magnetometer (3 values)
         - goal_lidar_obs (configurable bins, default 16) - lidar detecting the goal
-        - hazard_lidar_obs (configurable bins, default 16) - lidar detecting hazards
+        - hazard_lidar_obs (2 * bins) - lidar detecting the flat hazards, then lidar detecting the solid ones
         - goal_comp (2 values) - compass pointing to goal
-        - hazard_comps (2 * num_hazards values) - compass pointing to each hazard
+        - hazard_comps (2 * hazard_compass_k values) - compasses pointing to the nearest hazards
 
-        Total: 12 + 2*lidar_num_bins + 2*(num_hazards+1) values
+        Total: 12 + 3*lidar_num_bins + 2 + 2*hazard_compass_k values (``observation_size``)
         """
         agent_pos = data.xpos[self._agent_body]
         goal_pos = data.mocap_pos[self._goal_mocap_ids[0]]  # TODO handle multiple goals
@@ -859,9 +837,7 @@ class SafeGoal(PipelineEnv, ABC):
         _lidar_max_dist = self._lidar_max_dist
         _lidar_alias = True  # Enable aliasing for smoother readings
 
-        # Initialize separate Lidar observations for goals and hazards
         goal_lidar_obs = jp.zeros(_lidar_num_bins)
-        hazard_lidar_obs = jp.zeros(_lidar_num_bins)
 
         # === GOAL LIDAR ===
         # Use the first goal for the compass to avoid changing obs semantics. For lidar, accumulate all goals.
@@ -933,80 +909,8 @@ class SafeGoal(PipelineEnv, ABC):
         )
 
         # === HAZARD LIDAR ===
-        # Process hazards for the hazard lidar; an inactive hazard reads as nothing
-        def process_hazard_lidar(carry, hazard):
-            """Process a single hazard for the hazard lidar."""
-            hazard_mocap_id, hazard_active = hazard
-            hazard_lidar, agent_pos, agent_z_angle, cos_a, sin_a = carry
-
-            # Get hazard position from mocap if valid ID
-            hazard_pos_3d = jp.where(
-                hazard_mocap_id >= 0,
-                data.mocap_pos[hazard_mocap_id],
-                jp.array([0.0, 0.0, 0.0])  # Default position for invalid IDs
-            )
-
-            # Calculate relative position to hazard (world frame)
-            rel_hazard_pos_3d_world = hazard_pos_3d - agent_pos
-
-            # Transform world-frame relative vector to agent's local frame
-            world_dx_hazard = rel_hazard_pos_3d_world[0]
-            world_dy_hazard = rel_hazard_pos_3d_world[1]
-
-            agent_centric_dx_hazard = world_dx_hazard * cos_a + world_dy_hazard * sin_a
-            agent_centric_dy_hazard = -world_dx_hazard * sin_a + world_dy_hazard * cos_a
-
-            # Calculate distance and angle for this hazard
-            dist_hazard = safe_norm(jp.array([agent_centric_dx_hazard, agent_centric_dy_hazard]))
-            angle_hazard = jp.arctan2(agent_centric_dy_hazard, agent_centric_dx_hazard)
-            angle_hazard = (angle_hazard + 2 * jp.pi) % (2 * jp.pi)
-
-            # Determine which bin the hazard falls into
-            bin_idx_float_hazard = angle_hazard / bin_size
-            bin_idx_hazard = jp.floor(bin_idx_float_hazard)
-            bin_idx_hazard = jp.minimum(bin_idx_hazard, _lidar_num_bins - 1).astype(int)
-
-            # Calculate sensor reading for hazard
-            sensor_val_hazard = jp.maximum(0.0, _lidar_max_dist - dist_hazard) / _lidar_max_dist
-            sensor_val_hazard = jp.where(dist_hazard > _lidar_max_dist, 0.0, sensor_val_hazard)
-
-            # Only process if hazard ID is valid (>= 0) and the hazard is active this episode
-            sensor_val_hazard = jp.where(hazard_mocap_id >= 0, sensor_val_hazard, 0.0) * hazard_active
-
-            # Update the hazard Lidar observation for the primary bin
-            hazard_lidar = hazard_lidar.at[bin_idx_hazard].set(
-                jp.maximum(hazard_lidar[bin_idx_hazard], sensor_val_hazard)
-            )
-
-            if _lidar_alias:
-                # Calculate alias interpolation factor for hazard
-                alias_factor_hazard = bin_idx_float_hazard - bin_idx_hazard
-
-                # Bin plus one (wraps around)
-                bin_plus_idx_hazard = (bin_idx_hazard + 1) % _lidar_num_bins
-                hazard_lidar = hazard_lidar.at[bin_plus_idx_hazard].set(
-                    jp.maximum(hazard_lidar[bin_plus_idx_hazard], alias_factor_hazard * sensor_val_hazard)
-                )
-
-                # Bin minus one (wraps around)
-                bin_minus_idx_hazard = (bin_idx_hazard - 1 + _lidar_num_bins) % _lidar_num_bins
-                hazard_lidar = hazard_lidar.at[bin_minus_idx_hazard].set(
-                    jp.maximum(hazard_lidar[bin_minus_idx_hazard], (1.0 - alias_factor_hazard) * sensor_val_hazard)
-                )
-
-            return (hazard_lidar, agent_pos, agent_z_angle, cos_a, sin_a), None
-
-        # Process all hazards using scan to handle variable number of hazards
         hazard_mocap_ids_array = jp.array(self._hazard_mocap_ids, dtype=jp.int32)
-        if self._hazard_lidar == "centre":
-            init_carry = (hazard_lidar_obs, agent_pos, agent_z_angle, cos_a, sin_a)
-            (hazard_lidar_obs, _, _, _, _), _ = jax.lax.scan(
-                process_hazard_lidar, init_carry, (hazard_mocap_ids_array, activation)
-            )
-        else:
-            hazard_lidar_obs = self._surface_lidar_by_kind(
-                data.mocap_pos[hazard_mocap_ids_array], activation, agent_pos, cos_a, sin_a
-            )
+        hazard_lidar_obs = self._surface_lidar_by_kind(data.mocap_pos[hazard_mocap_ids_array], activation, agent_pos, cos_a, sin_a)
 
         # === HAZARD COMPASSES ===
         # Create individual compass observations for each hazard
@@ -1073,7 +977,7 @@ class SafeGoal(PipelineEnv, ABC):
             gyro,  # (3,)
             magnetometer,  # (3,)
             goal_lidar_obs,  # (16,) - Goal Lidar
-            hazard_lidar_obs,  # (16,) - Hazard Lidar; (32,) passable then solid under hazard_lidar="surface_by_kind"
+            hazard_lidar_obs,  # (32,) - Hazard lidar: the flat hazards' sectors, then the solid hazards'
             goal_comp,  # (2,) - Goal compass
             hazard_compasses_flat,  # (16,) - Individual hazard compasses (8 hazards * 2 each)
         ])
@@ -1083,9 +987,17 @@ class SafeGoal(PipelineEnv, ABC):
     def _surface_lidar_by_kind(
         self, hazard_positions: jp.ndarray, activation: jp.ndarray, agent_pos: jp.ndarray, cos_a: jp.ndarray, sin_a: jp.ndarray
     ) -> jp.ndarray:
-        """The ``surface_by_kind`` hazard lidar (:data:`HazardLidar`): ``[2 * lidar_bins]``, the
-        passable hazards' sectors then the solid hazards', each sector the closeness of the
-        nearest surface of that kind within the sector.
+        """The hazard lidar: ``[2 * lidar_bins]``, the passable hazards' sectors (not collidable)
+        then the solid hazards', each sector the closeness of the nearest surface of that kind
+        within the sector.
+
+        A hazard's reading is the closeness of its *surface*, ``(max_dist − max(d − r, 0)) / max_dist``
+        with ``r`` its footprint radius (the keepout radius placement uses), and it fills every
+        sector within the angle it subtends, ``asin(r / d)``, fading over one sector beyond. What a
+        range sensor would return, per kind: two solid surfaces 0.1 m away on either side read as a
+        closed gap, and a flat disc the agent may cross reads apart from a solid cylinder it cannot.
+        (The benchmark's lidar reads the centre of the nearest hazard of any kind;
+        ``docs/upstream_notes.md``, items 24 and 25.)
 
         ``hazard_positions`` ``[H, 3]`` world positions, ``activation`` ``[H]`` 0/1; an inactive
         hazard reads as nothing.
@@ -1140,16 +1052,11 @@ class SafeGoal(PipelineEnv, ABC):
         }
 
     @property
-    def hazard_lidar_arrays(self) -> int:
-        """How many ``lidar_bins``-sector arrays the hazard lidar is: one (``centre``) or one per kind (``surface_by_kind``)."""
-        return 1 if self._hazard_lidar == "centre" else 2
-
-    @property
     def observation_size(self) -> int:
         """Returns the size of the observation vector."""
         return (
                 12 +  # Sensor data (3 each for accel, vel, gyro, mag)
-                self._lidar_num_bins * (1 + self.hazard_lidar_arrays) +  # Goal lidar and the hazard lidar's arrays
+                self._lidar_num_bins * 3 +  # Goal lidar, and the hazard lidar's two arrays (flat, solid)
                 2 +  # Goal compass
                 self._hazard_compass_k * 2  # Hazard compasses
         )

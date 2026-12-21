@@ -7,31 +7,32 @@ import subprocess
 
 import pytest
 
+from training import contexts
 from training.experiments import Arm, Experiment, load_experiment, run_facts
 from training.experiments import snellius
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[1]
 
 COMMON = (
-    "--env_name", "safe_goal_point", "--alg", "ppo_lag", "--deployment_distribution", "level:3",
+    "--env_name", "safe_goal_point", "--alg", "ppo_lag", "--deployment_distribution", "level:1",
     "--num_envs", "64", "--num_timesteps", "2_560", "--num_evals", "2", "--episode_length", "100",
     "--unroll_length", "5", "--batch_size", "32", "--num_minibatches", "4",
 )
 UNIFORM = Arm("uniform", ("--context_distribution", "uniform"))
-STAGED = Arm("staged123", ("--context_distribution", "staged:1,2,3"))
+PLR = Arm("plr_lagrangian", ("--context_distribution", "plr:lagrangian"))
 
 
 def test_an_experiment_expands_to_one_job_per_arm_and_seed_with_the_full_argument_list():
-    experiment = Experiment(group="g", common=COMMON, arms=(UNIFORM, STAGED), seeds=(0, 7))
+    experiment = Experiment(group="g", common=COMMON, arms=(UNIFORM, PLR), seeds=(0, 7))
     jobs = experiment.jobs()
-    assert [job.label for job in jobs] == ["uniform_seed0", "staged123_seed0", "uniform_seed7", "staged123_seed7"]  # seed by seed
+    assert [job.label for job in jobs] == ["uniform_seed0", "plr_lagrangian_seed0", "uniform_seed7", "plr_lagrangian_seed7"]  # seed by seed
     assert jobs[2].argv == (*COMMON, "--context_distribution", "uniform", "--wandb_group", "g", "--seeds", "7")
     assert jobs[2].arguments.seeds == [7] and jobs[2].arguments.wandb_group == "g"
-    assert [job.label for job in experiment.jobs_labelled(("staged123_seed7", "uniform_seed0"))] == ["uniform_seed0", "staged123_seed7"]
+    assert [job.label for job in experiment.jobs_labelled(("plr_lagrangian_seed7", "uniform_seed0"))] == ["uniform_seed0", "plr_lagrangian_seed7"]
     assert experiment.jobs_labelled(()) == jobs
     with pytest.raises(ValueError, match="has no jobs"):
         experiment.jobs_labelled(("uniform_seed1",))
-    assert jobs[3].arguments.context_distribution == "staged:1,2,3"
+    assert jobs[3].arguments.context_distribution == "plr:lagrangian"
     assert [job.label for job in Experiment(group="g", common=COMMON, arms=(UNIFORM,)).jobs()] == ["uniform"]
 
 
@@ -57,13 +58,13 @@ def test_the_definition_refuses_what_the_launchers_set_themselves(kwargs, messag
 
 def test_labels_name_files_and_jobs_so_they_are_restricted():
     with pytest.raises(ValueError, match="label"):
-        Arm("staged:1,2,3", ())
+        Arm("plr:lagrangian", ())
     with pytest.raises(ValueError, match="group"):
         Experiment(group="a/b", common=COMMON, arms=(UNIFORM,))
 
 
 def test_the_facts_are_those_of_the_dashboard_and_all_arms_must_share_them():
-    experiment = Experiment(group="g", common=COMMON, arms=(UNIFORM, STAGED))
+    experiment = Experiment(group="g", common=COMMON, arms=(UNIFORM, PLR))
     facts = experiment.facts()
     assert facts.num_rounds == 4 and facts.environment_steps_per_round == 640 and facts.episode_length == 100
     assert [name for name, _ in facts.evaluations][:2] == ["deployment", "uniform"]
@@ -81,39 +82,20 @@ def test_facts_need_what_the_run_would_otherwise_read_off_the_environment():
         run_facts(Experiment(group="g", common=COMMON, arms=(Arm("none", ("--context_distribution", "none")),)).jobs()[0].arguments)
 
 
-@pytest.mark.parametrize("name", [
-    "snellius_smoke", "goal_point_learners_500M", "goal_point_hazard_total_500M", "goal_point_drag_500M",
-    "goal_point_combination_500M", "goal_point_hazard_total_curricula_500M",
-])
-def test_the_committed_definitions_load_and_their_arms_share_facts(name: str):
-    experiment = load_experiment(REPOSITORY / "scripts" / "experiments" / f"{name}.py")
-    assert len(experiment.jobs()) >= 2
-    experiment.facts()
-
-
-@pytest.mark.parametrize("name, protocol", [("goal_point_hazard_total_500M", "hazard_total"), ("goal_point_drag_500M", "drag"), ("goal_point_combination_500M", "combination")])
-def test_a_generalization_baseline_is_every_learner_held_out_and_as_reference_seed_by_seed(name: str, protocol: str):
-    jobs = load_experiment(REPOSITORY / "scripts" / "experiments" / f"{name}.py").jobs()
-    assert len(jobs) == 4 * 2 * 3 and [job.arguments.seeds for job in jobs[:8]] == [[0]] * 8
-    assert {(job.arguments.constraint, job.arguments.policy_context, job.arguments.reference) for job in jobs[:8]} == {
-        (constraint, policy_context, reference)
-        for constraint in ("scalar", "additive") for policy_context in ("blind", "told") for reference in (False, True)
-    }
-    assert {job.arguments.evaluation_protocol for job in jobs} == {protocol} and {job.arguments.context_distribution for job in jobs} == {"uniform"}
-
-
-def test_the_curricula_train_on_the_baselines_training_set_and_share_its_flags():
-    """Step 5 is compared run by run with the hazard-total baseline: apart from the training
-    distribution, a curriculum job's flags are those of the baseline job of the same learner and seed."""
-    load = lambda name: load_experiment(REPOSITORY / "scripts" / "experiments" / f"{name}.py").jobs()
-    baseline = {(job.arguments.constraint, job.arguments.policy_context, job.arguments.seeds[0]): job
-                for job in load("goal_point_hazard_total_500M") if not job.arguments.reference}
-    curricula = load("goal_point_hazard_total_curricula_500M")
-    assert sorted({job.arguments.context_distribution for job in curricula}) == ["plr", "plr:lagrangian"] and len(curricula) == 12
-    for job in curricula:
-        twin = baseline[(job.arguments.constraint, job.arguments.policy_context, job.arguments.seeds[0])]
-        differing = {key for key, value in vars(job.arguments).items() if value != getattr(twin.arguments, key)}
-        assert differing == {"context_distribution", "wandb_group"}, differing
+def test_the_committed_definition_compares_f2_with_f3_under_uniform_sampling_and_its_arms_share_facts() -> None:
+    """``scripts/experiments/snellius_smoke.py``, the one committed definition: the multiplier network
+    with a context-conditioned policy (F2) and with a context-blind policy (F3), both under Uniform
+    sampling of the training contexts of the ``held_out_kinds`` protocol, in one group."""
+    experiment = load_experiment(REPOSITORY / "scripts" / "experiments" / "snellius_smoke.py")
+    jobs = experiment.jobs()
+    assert [(job.arguments.constraint, job.arguments.policy_context) for job in jobs] == [("network", "told"), ("network", "blind")]
+    assert {job.arguments.context_distribution for job in jobs} == {"uniform"}
+    assert {job.arguments.evaluation_protocol for job in jobs} == {contexts.HELD_OUT_KINDS_PROTOCOL}
+    assert not any(job.arguments.reference for job in jobs)
+    assert [name for name, _ in experiment.facts().evaluations] == [
+        "deployment", "uniform", "training", "interpolation_in_drag", "extrapolation_in_drag",
+        "interpolation_in_hazard_count", "extrapolation_in_hazard_count", "combination", "other",
+    ]
 
 
 def test_load_experiment_names_what_is_wrong(tmp_path: pathlib.Path):
@@ -129,16 +111,16 @@ def test_load_experiment_names_what_is_wrong(tmp_path: pathlib.Path):
 
 def test_the_job_script_runs_the_job_from_the_commit_checkout_with_the_exact_arguments():
     cluster = snellius.Cluster(host="snellius", home="/home/user")
-    experiment = Experiment(group="g", common=COMMON, arms=(STAGED,))
+    experiment = Experiment(group="g", common=COMMON, arms=(PLR,))
     script = snellius.job_script(cluster, snellius.Resources("gpu_a100", "01:00:00"), experiment, experiment.jobs()[0], "abc123")
     lines = script.splitlines()
     assert lines[0] == "#!/usr/bin/env bash"
-    assert "#SBATCH --job-name=g__staged123" in lines
+    assert "#SBATCH --job-name=g__plr_lagrangian" in lines
     assert "#SBATCH --partition=gpu_a100" in lines and "#SBATCH --time=01:00:00" in lines and "#SBATCH --gpus=1" in lines
-    assert "#SBATCH --output=/home/user/crax-logs/g/staged123_%j.out" in lines
+    assert "#SBATCH --output=/home/user/crax-logs/g/plr_lagrangian_%j.out" in lines
     assert "cd /home/user/crax-runs/abc123" in lines and "export PYTHONPATH=/home/user/crax-runs/abc123" in lines
     assert lines[-1].startswith("exec /home/user/crax-venv/bin/python -m training.train_env ")
-    assert lines[-1].endswith("--context_distribution staged:1,2,3 --wandb_group g --seeds 0")
+    assert lines[-1].endswith("--context_distribution plr:lagrangian --wandb_group g --seeds 0")
 
 
 def _git(repository: pathlib.Path, *arguments: str) -> str:

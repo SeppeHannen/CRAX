@@ -17,7 +17,7 @@ from ml_collections import config_dict
 from training import checkpoint
 from training.acme import running_statistics
 from training.contexts import suite_contexts
-from training.contexts.constraints.additive import AdditiveConstraint, AdditiveMultiplierState
+from training.contexts.constraints import MultiplierFunctionState, NetworkConstraint
 
 
 PARAMS = ({"weight": jnp.ones((2, 2))},)
@@ -46,24 +46,31 @@ def test_a_saved_checkpoint_loads_as_numpy_with_the_normaliser_state_rebuilt(tmp
 def test_the_learner_state_round_trips_in_its_own_containers_next_to_the_policy_tuple(tmp_path: pathlib.Path):
     """`save_learner_state` writes the agent's extra state under `<step>/learner`, leaving the
     policy tuple as `load` expects it; `load_learner_state` restores into the structure the reader
-    hands it (a dataclass multiplier state stays a dataclass), every array NumPy."""
-    constraint = AdditiveConstraint(suite_contexts("safe_goal_point").space)
-    multipliers = constraint.initial_multipliers(0.3)
+    hands it (a multiplier network's state stays a dataclass), every array NumPy. The values are
+    the stored ones: the reader's structure is another multiplier network, of another initial
+    multiplier and another key."""
+    constraint = NetworkConstraint(suite_contexts("safe_goal_point").space)
+    multipliers = constraint.initial_multipliers(0.3, jax.random.PRNGKey(1))
     cost_value = {"dense": {"kernel": jnp.full((3, 1), 2.0)}}
     normaliser = running_statistics.init_state(jnp.zeros(3))
     checkpoint.save(tmp_path, 7, (normaliser, {}, {}), CONFIG)
     checkpoint.save_learner_state(tmp_path, 7, {"cost_value": cost_value, "aux_state": multipliers})
 
     assert len(checkpoint.load(tmp_path / "000000000007")) == 3, "the policy tuple keeps its shape"
-    like = {"cost_value": cost_value, "aux_state": constraint.initial_multipliers(0.0)}
+    like = {"cost_value": cost_value, "aux_state": constraint.initial_multipliers(1.0, jax.random.PRNGKey(2))}
     restored = checkpoint.load_learner_state(tmp_path / "000000000007", like)
-    assert isinstance(restored["aux_state"], AdditiveMultiplierState)
+    assert isinstance(restored["aux_state"], MultiplierFunctionState)
     assert all(isinstance(leaf, np.ndarray) for leaf in jax.tree_util.tree_leaves(restored))
     np.testing.assert_array_equal(restored["cost_value"]["dense"]["kernel"], np.full((3, 1), 2.0))
-    np.testing.assert_allclose(restored["aux_state"].baseline, 0.3)
+    # the same containers down to the optimiser's state, and in every leaf the stored array
+    jax.tree_util.tree_map(np.testing.assert_array_equal, restored["aux_state"], multipliers)
+    contexts = jnp.asarray([[0.0, 0.5], [7.0, 1.0], [20.0, 1.5]])  # (hazard count, drag)
+    np.testing.assert_allclose(constraint.multipliers_at(restored["aux_state"], contexts), 0.3, rtol=1e-6)
     checkpoint.save(tmp_path, 8, (normaliser, {}, {}), CONFIG)  # a policy-only checkpoint
     with pytest.raises(ValueError, match="no learner state"):
         checkpoint.load_learner_state(tmp_path / "000000000008", like)
+
+
 def test_a_checkpoint_saved_in_the_run_directory_is_handed_to_the_run_and_one_elsewhere_is_not(tmp_path: pathlib.Path):
     run = wandb.init(mode="offline", dir=tmp_path, project="test")
     saved: List[dict] = []

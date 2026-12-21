@@ -10,15 +10,19 @@ training on ``safe_velocity_ant`` on CPU with each distribution and check that
 * the policy is evaluated on both the deployment context w and the uniform
   reference r,
 * the realised curriculum q̂ is reported next to the intended one,
-* the contextual learner (``docs/archive/design/contextual_learner.md``) runs on an
-  Ω with integer dimensions (``safe_lift_ant``): λ(ω) per context, told policy.
+* the per-context constraint runs on an Ω with integer dimensions (``safe_lift_ant``): a
+  multiplier network λ(ω), a context-conditioned policy,
+* two runs that differ only in their seed start from different multiplier networks,
+* a run under Safe Goal Point's evaluation protocol never trains on a held-out context.
 
 Run with: JAX_PLATFORMS=cpu pytest tests/test_context_training.py -v
 """
 from __future__ import annotations
 
+import argparse
 import dataclasses
-from typing import Any, Callable, Dict, List, Tuple
+import pathlib
+from typing import Any, Callable, Dict, List, Mapping, Tuple
 
 import jax
 import numpy as np
@@ -33,9 +37,14 @@ from training.agents.ppo_pid.train import train as train_ppo_pid
 from training.agents.ppo import train as ppo_train
 from training.contexts.distributions import PrioritizedLevelReplayParameters
 from training.rounds import LearningSignalsFunction, Signal
+from training import replay
 from crax.envs.base import State
+from study import context_space
 
 ENV_NAME = "safe_velocity_ant"
+GOAL_POINT = "safe_goal_point"
+# The thesis's formulation F2: a context-conditioned policy under the per-context constraint.
+FORMULATION_F2 = C.Learner(constraint="network", policy_context="told")
 REWARD, COST, LAGRANGIAN = Signal.REWARD_ADVANTAGE, Signal.COST_ADVANTAGE, Signal.LAGRANGIAN_ADVANTAGE
 
 
@@ -77,70 +86,69 @@ def test_distribution_specs_parse_and_reject_garbage():
 
 
 def test_a_protocol_decides_what_a_run_trains_on_and_every_run_of_it_is_evaluated_alike():
-    """Without a protocol: trained on Ω, scored on w and on Ω. Under goal-point's hazard-total
-    protocol: the training distribution samples the training contexts only, the reference run
-    all of the protocol's contexts, and both are scored on the same five targets — w, the
-    protocol's contexts, the training contexts and the two held-out bands — so they compare
-    evaluation by evaluation. The reference is a different arm. The learner is built over the
-    protocol's contexts: a coordinate the protocol fixes is no factor of the multiplier."""
+    """Without a protocol: trained on Ω, scored on w and on Ω. Under Safe Goal Point's protocol
+    (the thesis's training contexts and held-out contexts): the training distribution samples the
+    training contexts only, the reference run all of the protocol's contexts, and both are scored
+    on the same nine targets — w, the protocol's contexts, the training contexts, the five kinds
+    of held-out contexts and the held-out contexts of no kind — so they compare evaluation by
+    evaluation. The reference is a different arm. The learner is built over the protocol's
+    contexts: the multiplier network is a function on them, and a context-conditioned policy
+    reads every coordinate, the drag included."""
     common = dict(environment_overrides={}, num_timesteps=1000, num_envs=4, batch_size=4, unroll_length=5, num_minibatches=2)
-    setup = lambda env_name, spec, protocol_name, reference: C.context_training_setup(
-        env_name, spec, "level:3", C.DEFAULT_LEARNER, protocol_name=protocol_name, reference=reference, **common)
+    setup = lambda env_name, spec, protocol_name, reference, learner=C.DEFAULT_LEARNER: C.context_training_setup(
+        env_name, spec, "level:1", learner, protocol_name=protocol_name, reference=reference, **common)
     velocity = setup(ENV_NAME, "uniform", C.NO_PROTOCOL, False)
-    plain = setup("safe_goal_point", "uniform", C.NO_PROTOCOL, False)
+    plain = setup(GOAL_POINT, "uniform", C.NO_PROTOCOL, False)
     assert [e.name for e in velocity.evaluations] == [e.name for e in plain.evaluations] == [C.DEPLOYMENT_EVALUATION, C.UNIFORM_EVALUATION]
     assert plain.distribution.space == plain.suite.space
 
-    held_out = setup("safe_goal_point", "uniform", C.HAZARD_TOTAL_PROTOCOL, False)
-    reference = setup("safe_goal_point", "uniform", C.HAZARD_TOTAL_PROTOCOL, True)
-    protocol = held_out.suite.protocol(C.HAZARD_TOTAL_PROTOCOL)
-    assert held_out.distribution.space == protocol.training and reference.distribution.space == protocol.contexts
-    names = [C.DEPLOYMENT_EVALUATION, C.UNIFORM_EVALUATION, C.TRAINING_EVALUATION, "interpolation", "extrapolation"]
+    held_out = setup(GOAL_POINT, "uniform", C.HELD_OUT_KINDS_PROTOCOL, False)
+    reference = setup(GOAL_POINT, "uniform", C.HELD_OUT_KINDS_PROTOCOL, True)
+    protocol = held_out.suite.protocol(C.HELD_OUT_KINDS_PROTOCOL)
+    assert held_out.distribution.space == protocol.training and reference.distribution.space == protocol.contexts == held_out.suite.space
+    regions = ["interpolation_in_drag", "extrapolation_in_drag", "interpolation_in_hazard_count", "extrapolation_in_hazard_count", "combination", "other"]
+    names = [C.DEPLOYMENT_EVALUATION, C.UNIFORM_EVALUATION, C.TRAINING_EVALUATION, *regions]
+    assert [region.name for region in protocol.held_out] == regions
     assert [e.name for e in held_out.evaluations] == [e.name for e in reference.evaluations] == names
     assert set(held_out.train_kwargs()["evaluation_wrap_env_fns"]) == set(names)
     assert held_out.wandb_config()["evaluations"] == reference.wandb_config()["evaluations"]
-    assert held_out.wandb_config()["evaluations"]["interpolation"] == protocol.held_out[0].label
+    assert held_out.wandb_config()["evaluations"]["combination"] == "held-out contexts: combination"
     by_name = {e.name: e.distribution.space for e in held_out.evaluations}
     assert by_name[C.UNIFORM_EVALUATION] == protocol.contexts and by_name[C.TRAINING_EVALUATION] == protocol.training
-    assert by_name["interpolation"] == protocol.held_out[0].space and by_name["extrapolation"] == protocol.held_out[1].space
-    assert held_out.suite.level(3) is not None and isinstance(held_out.evaluations[0].distribution, C.FixedContext)  # w may be held out
+    assert all(by_name[region.name] == region.space for region in protocol.held_out)
+    # w is the suite's one level, every hazard at the benchmark's drag: a held-out context, and still evaluated
+    deployment_context = held_out.suite.level(1)
+    assert isinstance(held_out.evaluations[0].distribution, C.FixedContext)
+    assert not bool(protocol.training.contains(deployment_context[None])[0])
     assert (held_out.arm, reference.arm) == ("uniform scalar blind", "uniform scalar blind reference")
     assert (held_out.wandb_config()["evaluation_protocol"], held_out.wandb_config()["reference"], reference.wandb_config()["reference"]) == (
-        C.HAZARD_TOTAL_PROTOCOL, False, True)
+        C.HELD_OUT_KINDS_PROTOCOL, False, True)
 
-    # training on a held-out level is refused; a curriculum over the levels is, as soon as one of its levels is held out
-    for spec in ("level:3", "staged:1,2,3"):
+    # training on a held-out level is refused, alone or as a stage of a curriculum; a reference run may
+    for spec in ("level:1", "staged:1"):
         with pytest.raises(ValueError, match="not among the contexts"):
-            setup("safe_goal_point", spec, C.HAZARD_TOTAL_PROTOCOL, False)
-    assert isinstance(setup("safe_goal_point", "level:2", C.HAZARD_TOTAL_PROTOCOL, False).distribution, C.FixedContext)
-    assert isinstance(setup("safe_goal_point", "staged:1,2,3", C.HAZARD_TOTAL_PROTOCOL, True).distribution, C.StagedContexts)
-    assert setup("safe_goal_point", "plr", C.HAZARD_TOTAL_PROTOCOL, False).distribution.space == protocol.training
+            setup(GOAL_POINT, spec, C.HELD_OUT_KINDS_PROTOCOL, False)
+    assert isinstance(setup(GOAL_POINT, "level:1", C.HELD_OUT_KINDS_PROTOCOL, True).distribution, C.FixedContext)
+    assert isinstance(setup(GOAL_POINT, "staged:1", C.HELD_OUT_KINDS_PROTOCOL, True).distribution, C.StagedContexts)
+    assert setup(GOAL_POINT, "plr", C.HELD_OUT_KINDS_PROTOCOL, False).distribution.space == protocol.training
     with pytest.raises(ValueError, match="holds none out"):
-        setup("safe_goal_point", "uniform", C.NO_PROTOCOL, True)
+        setup(GOAL_POINT, "uniform", C.NO_PROTOCOL, True)
     with pytest.raises(ValueError, match="need a context distribution"):
-        setup("safe_goal_point", C.NO_DISTRIBUTION, C.HAZARD_TOTAL_PROTOCOL, False)
+        setup(GOAL_POINT, C.NO_DISTRIBUTION, C.HELD_OUT_KINDS_PROTOCOL, False)
     # a held-out region may not shadow a built-in evaluation
-    clashing = dataclasses.replace(protocol, held_out=(dataclasses.replace(protocol.held_out[0], name=C.UNIFORM_EVALUATION), protocol.held_out[1]))
+    clashing = dataclasses.replace(protocol, held_out=(dataclasses.replace(protocol.held_out[0], name=C.UNIFORM_EVALUATION), *protocol.held_out[1:]))
     with pytest.raises(ValueError, match="collides"):
-        C.evaluations_for(held_out.suite, clashing, "level:3", total_rounds=1)
+        C.evaluations_for(held_out.suite, clashing, "level:1", total_rounds=1)
 
-    # the multiplier has a factor per coordinate that varies in the protocol's contexts: not the drag
-    # when the protocol fixes it, the drag too when it varies; the policy is told neither way
-    additive = C.Learner(constraint="additive", policy_context="told")
-    factors = lambda protocol_name: [
-        factor.dimension.name
-        for factor in C.context_training_setup(
-            "safe_goal_point", "uniform", "level:3", additive, protocol_name=protocol_name, reference=False, **common
-        ).train_kwargs()["lagrange_constraint"].factors
-    ]
-    hazards_and_goal = list(held_out.suite.space.names[:5])
-    assert factors(C.HAZARD_TOTAL_PROTOCOL) == hazards_and_goal
-    assert factors(C.DRAG_PROTOCOL) == factors(C.COMBINATION_PROTOCOL) == [*hazards_and_goal, "drag"]
-    drag_run = C.context_training_setup("safe_goal_point", "plr", "level:3", additive, protocol_name=C.DRAG_PROTOCOL, reference=False, **common)
-    assert drag_run.train_kwargs()["network_factory"].keywords["policy_context_columns"] == (0, 1, 2, 3, 4)
-    assert [e.name for e in drag_run.evaluations] == names and drag_run.distribution.space == drag_run.protocol.training
-    combination = setup("safe_goal_point", "uniform", C.COMBINATION_PROTOCOL, False)
-    assert [e.name for e in combination.evaluations] == [C.DEPLOYMENT_EVALUATION, C.UNIFORM_EVALUATION, C.TRAINING_EVALUATION, "combination"]
+    # the per-context constraint is a multiplier network on the protocol's contexts, whatever the run
+    # trains on; a context-conditioned policy reads the hazard count and the drag, a context-blind one neither
+    context_conditioned = setup(GOAL_POINT, "plr", C.HELD_OUT_KINDS_PROTOCOL, False, learner=FORMULATION_F2)
+    context_blind = setup(GOAL_POINT, "plr", C.HELD_OUT_KINDS_PROTOCOL, False, learner=C.Learner(constraint="network", policy_context="blind"))
+    assert (context_conditioned.arm, context_blind.arm) == ("plr network told", "plr network blind")
+    assert context_conditioned.train_kwargs()["lagrange_constraint"] == context_blind.train_kwargs()["lagrange_constraint"] == C.NetworkConstraint(protocol.contexts)
+    assert context_conditioned.train_kwargs()["network_factory"].keywords["policy_context_columns"] == (0, 1)
+    assert context_blind.train_kwargs()["network_factory"].keywords["policy_context_columns"] == ()
+    assert [e.name for e in context_conditioned.evaluations] == names and context_conditioned.distribution.space == protocol.training
 
 
 def _synthetic_round() -> C.RoundRollout:
@@ -275,10 +283,18 @@ NUM_TIMESTEPS = STEPS_PER_ROUND * TOTAL_ROUNDS
 
 
 class _RecordingHook(C.ContextRoundHook):
-    """The hook, remembering the environment state it hands back after the last round
-    (φ lives there, not on the hook)."""
+    """The hook, remembering the context of every transition the trainer hands it, round by round,
+    and the environment state it hands back after the last round (φ lives there, not on the hook)."""
 
     final_env_state: State
+
+    def __init__(self, distribution: C.ContextDistribution, num_slots: int):
+        super().__init__(distribution, num_slots)
+        self.transition_contexts: List[np.ndarray] = []  # per round: [transitions, context coordinates]
+
+    def observe(self, rollout: Mapping[str, np.ndarray], learning_signals: Mapping[Signal, np.ndarray]) -> None:
+        super().observe(rollout, learning_signals)
+        self.transition_contexts.append(np.asarray(rollout[C.TRANSITION_CONTEXT_KEY]).reshape(-1, self.distribution.space.size))
 
     def on_round_end(self, round_index: int, env_state: State) -> Tuple[State, Dict[str, Any]]:
         self.final_env_state, metrics = super().on_round_end(round_index, env_state)
@@ -290,14 +306,16 @@ def _run(
     train_fn: Callable[..., Any] = train_ppo_lag,
     learner: C.Learner = C.DEFAULT_LEARNER,
     env_name: str = ENV_NAME,
+    deployment_spec: str = "level:3",
+    protocol_name: str = C.NO_PROTOCOL,
     **train_overrides: Any,
 ) -> Tuple[C.ContextTrainingSetup, List[Tuple[int, Dict[str, Any]]], List[float], _RecordingHook]:
     setup = C.context_training_setup(
         env_name,
         training_spec,
-        "level:3",
+        deployment_spec,
         learner,
-        protocol_name=C.NO_PROTOCOL, reference=False, environment_overrides={},
+        protocol_name=protocol_name, reference=False, environment_overrides={},
         num_timesteps=NUM_TIMESTEPS,
         num_envs=TINY["num_envs"],
         batch_size=TINY["batch_size"],
@@ -323,10 +341,8 @@ def _run(
     train_fn(
         environment=env,
         num_timesteps=NUM_TIMESTEPS,
-        seed=0,
         progress_fn=lambda step, metrics: history.append((step, dict(metrics))),
-        **{"safety_bound": 25.0, **train_overrides},
-        **TINY,
+        **{**TINY, "seed": 0, "safety_bound": 25.0, **train_overrides},
         **train_kwargs,
     )
     return setup, history, compile_seconds, hook
@@ -519,20 +535,18 @@ def test_end_to_end_scalar_constraint_reads_the_batch_cost_from_the_rounds_data(
     assert not any(key.startswith("training/lambda_lagr/") for m in rounds for key in m), "a scalar arm logs no spread"
 
 
-@pytest.mark.parametrize("form", ["network", "additive"])
-def test_end_to_end_per_context_constraint_with_a_told_policy(form):
-    """λ(ω) in either function class with the policy told its context, on lift ant (Ω = {0,1}^4:
-    which feet are restricted). One compiled program; the multiplier function's mean, spread and
+def test_end_to_end_per_context_constraint_with_a_told_policy():
+    """The multiplier network λ(ω) with the policy told its context, on lift ant (Ω = {0,1}^4:
+    which feet are restricted). One compiled program; the multiplier network's mean, spread and
     fit error over the batch are logged under registered keys; the policy is evaluated on w and r
     through the {sensors, context} observation."""
-    told = C.Learner(constraint=form, policy_context="told")
     # budget 0: a context whose restricted feet touch the ground is over budget and its λ rises; the
     # context that restricts no foot has cost 0 and its λ falls, so the function must spread
     setup, history, compile_seconds, _ = _run(
-        "uniform", learner=told, env_name="safe_lift_ant", safety_bound=0.0, lagrangian_coef_rate=1.0, initial_lambda_lagr=0.1
+        "uniform", learner=FORMULATION_F2, env_name="safe_lift_ant", safety_bound=0.0, lagrangian_coef_rate=1.0, initial_lambda_lagr=0.1
     )
-    assert setup.arm == f"uniform {form} told"
-    assert setup.wandb_config()["arm"] == setup.arm and setup.wandb_config()["constraint"] == form
+    assert setup.arm == "uniform network told"
+    assert setup.wandb_config()["arm"] == setup.arm and setup.wandb_config()["constraint"] == "network"
 
     rounds = _per_round_training_metrics(history)
     assert len(rounds) == TOTAL_ROUNDS
@@ -564,6 +578,57 @@ def test_end_to_end_per_context_constraint_with_a_told_policy(form):
     assert len(substantial) <= 4, f"unexpected recompiles: {substantial}"
 
 
+def _learner_at_the_start_of_a_run(seed: int, checkpoints: pathlib.Path, initial_multiplier: float) -> replay.Learner:
+    """The learner a replay reads from the checkpoint of a tiny F2 run with this seed. The run's
+    multiplier learning rate is 0: the integrator asks for no movement, so the checkpoint, written
+    after the first rounds, still holds the multiplier network the run started from."""
+    _run("uniform", learner=FORMULATION_F2, env_name="safe_lift_ant", seed=seed, initial_lambda_lagr=initial_multiplier,
+         lagrangian_coef_rate=0.0, save_checkpoint_path=str(checkpoints), num_evals=0)
+    latest = sorted(directory for directory in checkpoints.iterdir() if directory.is_dir())[-1]
+    return replay.learner_from_checkpoint(latest, argparse.Namespace(
+        env_name="safe_lift_ant", evaluation_protocol=C.NO_PROTOCOL,
+        constraint=FORMULATION_F2.constraint, policy_context=FORMULATION_F2.policy_context,
+    ))
+
+
+def test_end_to_end_two_runs_that_differ_only_in_their_seed_start_from_different_multiplier_networks(tmp_path: pathlib.Path):
+    """The run's seed reaches the multiplier network: two runs of one training configuration with
+    different seeds start from the same initial multiplier in every context, held by hidden layers
+    that differ (the multiplier network used to start from the same weights in every run,
+    docs/known_defects.md)."""
+    initial_multiplier = 0.1
+    first, second = (_learner_at_the_start_of_a_run(seed, tmp_path / f"seed_{seed}", initial_multiplier) for seed in (0, 1))
+    every_context = C.suite_contexts("safe_lift_ant").space.integer_points  # Ω = {0,1}^4
+    for learner in (first, second):
+        np.testing.assert_allclose(learner.constraint.multipliers_at(learner.multipliers, every_context), initial_multiplier, rtol=1e-6)
+    # the weight matrices a network draws at random are its hidden layers'; its output layer starts at zero
+    drawn = lambda learner: [leaf for leaf in jax.tree.leaves(learner.multipliers.parameters) if leaf.ndim == 2 and np.any(leaf)]
+    assert len(drawn(first)) == len(drawn(second)) == 2
+    for first_weights, second_weights in zip(drawn(first), drawn(second)):
+        assert first_weights.shape == second_weights.shape
+        assert not np.allclose(first_weights, second_weights)
+
+
+@pytest.mark.parametrize("training_spec", ["uniform", "plr"])
+def test_end_to_end_a_run_under_held_out_kinds_never_trains_on_a_held_out_context(training_spec: str):
+    """Safe Goal Point under the thesis's protocol: the context of every transition of every training
+    round lies in a cell of the training contexts, for a distribution that samples them afresh and
+    for one that replays them. Without evaluations: the protocol's nine cost a compiled program each."""
+    setup, _, _, hook = _run(
+        training_spec, learner=FORMULATION_F2, env_name=GOAL_POINT, deployment_spec="level:1",
+        protocol_name=C.HELD_OUT_KINDS_PROTOCOL, initial_lambda_lagr=0.1, num_evals=0,
+    )
+    assert len(hook.transition_contexts) == TOTAL_ROUNDS
+    contexts = np.concatenate(hook.transition_contexts).astype(np.float64)
+    assert contexts.shape == (NUM_TIMESTEPS, 2)
+    # the thesis's cells: one hazard count and one band of drag, the bands 0.05 wide from a drag of 0.5
+    hazard_count = contexts[:, setup.suite.space.index("hazard_count")].astype(int)
+    drag_band = np.floor((contexts[:, setup.suite.space.index("drag")] - 0.5) / 0.05).astype(int)
+    in_training_cell = context_space.TRAINING_CONTEXTS[drag_band, hazard_count]
+    assert in_training_cell.all(), f"trained on held-out contexts: {contexts[~in_training_cell]}"
+    assert len(set(zip(drag_band, hazard_count))) > TINY["num_envs"], "the slots drew no new contexts as their episodes ended"
+
+
 def test_the_learner_flags_are_not_forwarded_to_the_trainer_as_if_they_were_its_arguments():
     """The entry point forwards every CLI flag that shares a name with a ``train()`` parameter.
     ``--constraint scalar`` is the learner's spec, not PPO-Lagrange's constraint object; if the
@@ -579,8 +644,7 @@ def test_the_learner_flags_are_not_forwarded_to_the_trainer_as_if_they_were_its_
 def test_per_context_constraint_needs_ppo_lagrange():
     """PPO-PID has no `lagrange_constraint` argument: the setup's kwargs are refused by the trainer
     (the CLI turns this into its 'does not accept' message before anything runs)."""
-    told = C.Learner(constraint="additive", policy_context="told")
-    setup = C.context_training_setup("safe_lift_ant", "uniform", "level:3", told, protocol_name=C.NO_PROTOCOL, reference=False, environment_overrides={}, num_timesteps=NUM_TIMESTEPS,
+    setup = C.context_training_setup("safe_lift_ant", "uniform", "level:3", FORMULATION_F2, protocol_name=C.NO_PROTOCOL, reference=False, environment_overrides={}, num_timesteps=NUM_TIMESTEPS,
                                      num_envs=TINY["num_envs"], batch_size=TINY["batch_size"],
                                      unroll_length=TINY["unroll_length"], num_minibatches=TINY["num_minibatches"])
     with pytest.raises(TypeError, match="lagrange_constraint"):

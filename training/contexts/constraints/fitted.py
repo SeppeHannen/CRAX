@@ -1,5 +1,5 @@
-"""What the two per-context multiplier forms share: the integrator's targets and
-the metrics that say how well a function followed them.
+"""The integrator's targets of a per-context multiplier, and the metrics that say
+how well a function followed them.
 
 A per-context multiplier is a function λ(ω) moved by PPO-Lagrange's integrator,
 projected onto a function class: after a round every transition names where its
@@ -7,10 +7,8 @@ context's multiplier should go,
 
     λ*_t = relu( λ(ω_t) + rate · (c_t − d) ),
 
-and the function is fitted to those targets. ``network.py`` fits a small MLP by
-gradient steps; ``additive.py`` fits a monotone additive model by a convex
-solve. Both report the same metrics so that the two forms compare on one panel
-(``docs/archive/design/contextual_learner.md`` §1).
+and the function is fitted to those targets: ``network.py`` fits a small MLP by
+gradient steps (``docs/archive/design/contextual_learner.md`` §1).
 """
 from __future__ import annotations
 

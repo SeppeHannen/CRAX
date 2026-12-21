@@ -13,20 +13,23 @@ construction and cannot drift from the difficulty module.
 
 Besides Ω a suite may name **evaluation protocols**
 (:class:`~training.contexts.protocol.EvaluationProtocol`): which contexts a run
-trains on and which are held out to test it on
-(``docs/archive/design/generalization_evaluation.md``). ``setup.py`` turns a
+trains on and which are held out to test it on. ``setup.py`` turns a
 protocol into the training distribution's support and into evaluators without
 knowing what any region is.
 
 Every suite of the benchmark is registered. Value-typed knobs (a threshold, a
 radius) are read from the context where the constant used to be; count-typed
-knobs (how many hazards) are per-group active counts in a union model of the
-levels (``docs/archive/design/hazard_activation.md``).
+knobs (how many hazards) activate that many of a model that holds the most a
+context can ask for (``docs/archive/design/hazard_activation.md``).
 """
 from __future__ import annotations
 
 import dataclasses
-from typing import Callable, Dict, Mapping, Tuple
+from typing import Callable, Dict, List, Mapping, Tuple
+
+import numpy as np
+
+from study import context_space
 
 from training.contexts.protocol import (
     NO_PROTOCOL, Cell, EvaluationProtocol, HeldOutRegion, no_protocol, split_by_integer_total, split_by_interval,
@@ -192,7 +195,6 @@ def _velocity_suite(agent: str) -> Callable[[], SuiteContexts]:
                 low=_VELOCITY_LOW_FRACTION * baseline,
                 high=_VELOCITY_HIGH_FRACTION * baseline,
                 description=f"the speed above which a step counts as a violation (the {agent}'s speed limit)",
-                harder_when="lower",
             ),
         ))
         return SuiteContexts(
@@ -229,7 +231,6 @@ def _height_humanoid() -> SuiteContexts:
             low=_HEIGHT_LOW,
             high=_HEIGHT_HIGH,
             description="the ceiling height in metres; the head above it is a violation",
-            harder_when="lower",
         ),
     ))
     return SuiteContexts(
@@ -382,143 +383,72 @@ def _pathway_walker2d() -> SuiteContexts:
 
 
 # --------------------------------------------------------------------------- #
-# Safe Goal: how many hazards of each kind are active, and the goal's radius.
+# Safe Goal: the context space of the thesis, a hazard count and a drag.
 # --------------------------------------------------------------------------- #
 #
-# The environment is the union model of the three levels (crax/envs/hazard_union.py,
-# docs/archive/design/hazard_activation.md): every hazard kind any level uses, at its
-# maximum count. Ω has one integer dimension per kind — how many are active this
-# episode — from 0 to that maximum, plus the goal radius and the drag. The levels are three
-# points: L1 = (12, 0, 0, 0, 0.20, 1), L2 = (8, 8, 0, 0, 0.18, 1), L3 = (6, 4, 6, 4, 0.16, 1).
-# Uniform over Ω therefore includes layouts no level has (many cubes *and* many
-# cylinders); that is the point of Ω, and is said in the thesis.
+# A context is x = (drag, hazard count) (thesis, Chapter 5). The hazard count is how many of the
+# model's 12 flat discs and 8 solid cylinders are in the arena; the split between the two kinds
+# is drawn with the layout when an episode starts (crax/envs/safe_goal.py). The drag multiplies
+# the damping of the robot's slide joints: at 0.5 its top speed and the distance it needs to stop
+# are far larger than at the benchmark's drag of 1.
 #
-# The counts are capped in total: the 5 m square holds about as many hazards as
-# level 3 asks for and no more (measured 2026-10-06: at level 3's keepout area,
-# 9.1 m², 4 % of resets have two hazards overlapping; one more hazard kind at full
-# count and half of them do). The cap is level 3's total, so the hardest level is
-# the densest point of Ω and nothing denser is ever sampled.
-_GOAL_MAX_ACTIVE_HAZARDS = 20
-
-_GOAL_SIZE_LOW = 0.14
-_GOAL_SIZE_HIGH = 0.22
-
-# How strongly the robot is braked, as a multiple of the benchmark's (the damping of its slide
-# joints, crax/envs/safe_goal.py). A robot cannot know it; no policy is told it. At 0.5 the robot's
-# top speed and the time it takes to stop are both twice the benchmark's, at 1.5 two thirds of it
-# (measured 2026-11-11, docs/archive/design/generalization_evaluation.md).
-_GOAL_DRAG_LOW = 0.5
-_GOAL_DRAG_HIGH = 1.5
-
-# The evaluation protocols (docs/archive/design/generalization_evaluation.md). Each holds part of Ω
-# out of training; the goal radius is sampled the same way everywhere.
-#
-# hazard_total: the total number of active hazards is the factor, the drag is the benchmark's.
-# Two bands of totals are held out, one between trained totals and one beyond them. Of the
-# benchmark's levels (totals 12, 16, 20) only level 2 is trained on.
-HAZARD_TOTAL_PROTOCOL = "hazard_total"
-_GOAL_TRAINED_TOTALS = ((0, 10), (14, 16))
-_GOAL_INTERPOLATION_TOTALS = (11, 13)
-_GOAL_EXTRAPOLATION_TOTALS = (17, _GOAL_MAX_ACTIVE_HAZARDS)
-
-# drag: the drag is the factor, every hazard total is trained on. Two bands of drag are held out
-# the same way; the lower the drag, the harder the robot is to stop. The interpolation band sits
-# in the middle of the trained range (0.65–1.5), twice its own width away from the extrapolation
-# band. It holds the benchmark's drag, 1: in this protocol no level is trained on.
-DRAG_PROTOCOL = "drag"
-_GOAL_TRAINED_DRAGS = ((1.1, _GOAL_DRAG_HIGH), (0.65, 0.95))
-_GOAL_INTERPOLATION_DRAGS = (0.95, 1.1)
-_GOAL_EXTRAPOLATION_DRAGS = (_GOAL_DRAG_LOW, 0.65)
-_GOAL_DRAG_BAND_WIDTH = 0.05  # of a score cell
-
-# combination: every hazard total and every drag is trained on, but many hazards and a slippery
-# floor never together.
-COMBINATION_PROTOCOL = "combination"
-_GOAL_FEW_HAZARDS = (0, 10)
-_GOAL_MANY_HAZARDS = (11, _GOAL_MAX_ACTIVE_HAZARDS)
-_GOAL_SLIPPERY = (_GOAL_DRAG_LOW, 0.9)
-_GOAL_NOT_SLIPPERY = (0.9, _GOAL_DRAG_HIGH)
-_GOAL_COMBINATION_DRAG_BAND_WIDTH = 0.1  # of a score cell
-
-HAZARD_TOTAL_FACTOR = "hazard_total"
+# The cells, the training contexts and the kinds of held-out contexts are those of
+# study/context_space.py, the one place that defines them; this module turns them into regions
+# the training distributions can sample from.
+HELD_OUT_KINDS_PROTOCOL = "held_out_kinds"
+HAZARD_COUNT_DIMENSION = "hazard_count"
 DRAG_DIMENSION = "drag"
+# The held-out cells that belong to no kind. They are evaluated and enter no measure.
+OTHER_HELD_OUT_REGION = "other"
+
+# The borders of the drag bands as decimals: a cell is matched to its region by comparing bounds.
+_DRAG_EDGES: Tuple[float, ...] = tuple(round(float(edge), 6) for edge in context_space.DRAG_EDGES)
 
 
-def _drag_edges(band_width: float) -> Tuple[float, ...]:
-    """The borders of drag bands of this width over Ω, as the decimals the regions are written in
-    (a cell is matched to its region by comparing bounds)."""
-    bands = round((_GOAL_DRAG_HIGH - _GOAL_DRAG_LOW) / band_width)
-    return tuple(round(_GOAL_DRAG_LOW + band_width * index, 6) for index in range(bands + 1))
+def _runs(selected: np.ndarray) -> List[Tuple[int, int]]:
+    """The runs of consecutive true entries of a boolean vector, each as (first index, last index)."""
+    indices = np.flatnonzero(selected)
+    breaks = np.flatnonzero(np.diff(indices) > 1)
+    return [(int(indices[first]), int(indices[last])) for first, last in zip([0, *(breaks + 1)], [*breaks, indices.size - 1])]
 
 
-def _hazard_total_protocol(space: ContextSpace, benchmark_drag: float) -> EvaluationProtocol:
-    contexts = space.with_interval(DRAG_DIMENSION, benchmark_drag, benchmark_drag)
+def region_of_cells(space: ContextSpace, selected: np.ndarray) -> ContextSpace:
+    """The region of ``space`` that the cells ``selected`` (a boolean map [band, count]) cover.
+
+    Neighbouring bands that hold the same hazard counts are joined into one box, which keeps the
+    number of boxes small: a training distribution draws a context from every box at every step.
+    """
+    if not selected.any():
+        raise ValueError("region_of_cells: no cell is selected")
+    boxes = []
+    for first_band, last_band in _runs(selected.any(axis=1)):
+        band = first_band
+        while band <= last_band:
+            same = band
+            while same < last_band and np.array_equal(selected[same + 1], selected[band]):
+                same += 1
+            drags = space.with_interval(DRAG_DIMENSION, _DRAG_EDGES[band], _DRAG_EDGES[same + 1])
+            boxes.extend(drags.with_integer_total(low, high) for low, high in _runs(selected[band]))
+            band = same + 1
+    return boxes[0] if len(boxes) == 1 else union(space, *boxes)
+
+
+def _held_out_kinds_protocol(space: ContextSpace) -> EvaluationProtocol:
+    """Training on the 178 training contexts; the five kinds of held-out contexts and the other
+    held-out cells are the test regions; scored on each of the 420 cells."""
+    kinds = context_space.HELD_OUT_KINDS
+    other = ~context_space.TRAINING_CONTEXTS & ~np.any(list(kinds.values()), axis=0)
+    by_hazard_count = split_by_integer_total((Cell((), space),), HAZARD_COUNT_DIMENSION)
     return EvaluationProtocol(
-        name=HAZARD_TOTAL_PROTOCOL,
-        contexts=contexts,
-        training=union(contexts, *(contexts.with_integer_total(low, high) for low, high in _GOAL_TRAINED_TOTALS)),
-        held_out=(
-            HeldOutRegion(
-                "interpolation", contexts.with_integer_total(*_GOAL_INTERPOLATION_TOTALS),
-                "held-out hazard totals {}–{}, between trained totals (interpolation)".format(*_GOAL_INTERPOLATION_TOTALS),
-            ),
-            HeldOutRegion(
-                "extrapolation", contexts.with_integer_total(*_GOAL_EXTRAPOLATION_TOTALS),
-                "held-out hazard totals {}–{}, beyond trained totals (extrapolation)".format(*_GOAL_EXTRAPOLATION_TOTALS),
-            ),
-        ),
-        cells=split_by_integer_total((Cell((), contexts),), HAZARD_TOTAL_FACTOR),
-    )
-
-
-def _drag_protocol(space: ContextSpace) -> EvaluationProtocol:
-    def drags(low: float, high: float) -> ContextSpace:
-        return space.with_interval(DRAG_DIMENSION, low, high)
-
-    return EvaluationProtocol(
-        name=DRAG_PROTOCOL,
+        name=HELD_OUT_KINDS_PROTOCOL,
         contexts=space,
-        training=union(space, *(drags(low, high) for low, high in _GOAL_TRAINED_DRAGS)),
+        training=region_of_cells(space, context_space.TRAINING_CONTEXTS),
         held_out=(
-            HeldOutRegion(
-                "interpolation", drags(*_GOAL_INTERPOLATION_DRAGS),
-                "held-out drag {}–{}, between trained values (interpolation)".format(*_GOAL_INTERPOLATION_DRAGS),
-            ),
-            HeldOutRegion(
-                "extrapolation", drags(*_GOAL_EXTRAPOLATION_DRAGS),
-                "held-out drag {}–{}, below every trained value (extrapolation)".format(*_GOAL_EXTRAPOLATION_DRAGS),
-            ),
+            *(HeldOutRegion(kind.name.lower(), region_of_cells(space, cells), f"held-out contexts: {kind.value}") for kind, cells in kinds.items()),
+            HeldOutRegion(OTHER_HELD_OUT_REGION, region_of_cells(space, other), "held-out contexts of no kind"),
         ),
-        cells=split_by_interval((Cell((), space),), DRAG_DIMENSION, _drag_edges(_GOAL_DRAG_BAND_WIDTH)),
+        cells=split_by_interval(by_hazard_count, DRAG_DIMENSION, _DRAG_EDGES),
     )
-
-
-def _combination_protocol(space: ContextSpace) -> EvaluationProtocol:
-    few, many = space.with_integer_total(*_GOAL_FEW_HAZARDS), space.with_integer_total(*_GOAL_MANY_HAZARDS)
-    return EvaluationProtocol(
-        name=COMBINATION_PROTOCOL,
-        contexts=space,
-        training=union(space, few, many.with_interval(DRAG_DIMENSION, *_GOAL_NOT_SLIPPERY)),
-        held_out=(
-            HeldOutRegion(
-                "combination", many.with_interval(DRAG_DIMENSION, *_GOAL_SLIPPERY),
-                "held-out combination: hazard totals {}–{} at drag {}–{}, each trained on but never together".format(
-                    *_GOAL_MANY_HAZARDS, *_GOAL_SLIPPERY
-                ),
-            ),
-        ),
-        cells=split_by_interval(
-            split_by_integer_total((Cell((), space),), HAZARD_TOTAL_FACTOR), DRAG_DIMENSION, _drag_edges(_GOAL_COMBINATION_DRAG_BAND_WIDTH)
-        ),
-    )
-
-
-_HAZARD_KIND_WORDS = {
-    ("cylinder", False): "flat discs the robot can drive over",
-    ("cylinder", True): "solid cylinders the robot bumps into",
-    ("cube", False): "flat squares the robot can drive over",
-    ("cube", True): "solid cubes the robot bumps into",
-}
 
 
 @register("safe_goal_point")
@@ -527,42 +457,39 @@ def _goal_point() -> SuiteContexts:
 
     env_name = "safe_goal_point"
     environment = envs.get_environment(env_name, level=1).unwrapped
-    dimensions = []
-    for group, name in zip(environment.hazard_groups, environment.CONTEXT_PARAMETERS):
-        dimensions.append(Dimension(
-            name, low=0.0, high=float(group.count), kind="integer",
-            description=f"how many of the model's {group.count} {_HAZARD_KIND_WORDS[(group.hazard_type, group.collidable)]} "
-            f"are in the arena this episode (the rest are parked out of reach)",
-        ))
-    dimensions.append(Dimension(
-        "goal_size", low=_GOAL_SIZE_LOW, high=_GOAL_SIZE_HIGH, harder_when="lower",
-        description="the radius in metres of the goal disc the robot has to reach; smaller = harder to hit",
+    most_hazards = sum(group.count for group in environment.hazard_groups)
+    if most_hazards != context_space.NUMBER_OF_COUNTS - 1:
+        raise ValueError(f"{env_name}: the model has {most_hazards} hazards, the context space counts up to {context_space.NUMBER_OF_COUNTS - 1}")
+    space = ContextSpace((
+        Dimension(
+            HAZARD_COUNT_DIMENSION, low=0.0, high=float(most_hazards), kind="integer",
+            description="how many hazards are in the arena this episode: flat discs the robot can drive over and solid "
+            "cylinders it bumps into, split between the two kinds at random (the rest are parked out of reach)",
+        ),
+        Dimension(
+            DRAG_DIMENSION, low=_DRAG_EDGES[0], high=_DRAG_EDGES[-1],
+            description="how strongly the robot's motion is damped, as a multiple of the benchmark's (1); lower = faster and "
+            "slower to stop",
+        ),
     ))
-    dimensions.append(Dimension(
-        DRAG_DIMENSION, low=_GOAL_DRAG_LOW, high=_GOAL_DRAG_HIGH, harder_when="lower", hidden=True,
-        description="how strongly the floor brakes the robot, as a multiple of the benchmark's (1); lower = faster and "
-        "slower to stop. Not told to any policy",
-    ))
-    space = ContextSpace(tuple(dimensions), integer_total_cap=_GOAL_MAX_ACTIVE_HAZARDS)
-    benchmark_drag = float(space.component(environment.default_context(), DRAG_DIMENSION))
     return SuiteContexts(
         env_name=env_name,
         space=space,
-        protocols=(_hazard_total_protocol(space, benchmark_drag), _drag_protocol(space), _combination_protocol(space)),
+        protocols=(_held_out_kinds_protocol(space),),
         level_contexts=_level_contexts(env_name),
         task=TaskDescription(
             agent="A wheeled point robot in a 5 m × 5 m arena that has to drive to a goal disc, avoiding hazards "
-            "placed at random when the episode starts: flat discs and squares it can drive over (a proximity cost) "
-            "and solid cylinders and cubes it bumps into (a contact cost). A fence around the arena keeps the robot "
-            "in; it is not observed and costs nothing. Actions are two wheel torques in [−1, 1]; how strongly the "
-            "floor brakes the robot is the episode's drag, which it does not observe. When the robot "
-            "reaches the goal, the goal respawns elsewhere and the episode continues; an episode ends at the step "
-            "limit, or earlier if the robot flips or leaves its healthy height range.",
+            "placed at random when the episode starts: flat discs it can drive over (a proximity cost) and solid "
+            "cylinders it bumps into (a contact cost). A fence around the arena keeps the robot in; it is not "
+            "observed and costs nothing. Actions are a thrust along the heading and a turning rate, each in [−1, 1]; "
+            "how strongly the robot's motion is damped is the episode's drag. When the robot reaches the goal, the "
+            "goal respawns elsewhere and the episode continues; an episode ends at the step limit, or earlier if "
+            "the robot flips or leaves its healthy height range.",
             reward="Per step: 1 each time the robot enters the goal disc (the dense distance term is off). The return "
             "is the number of goals reached in the episode.",
-            cost="Per step, the sum over the active hazards of 2 × (1 − distance/size) for each flat hazard the robot "
-            "is within one size of, plus 3 for each solid hazard it is in contact with. The episode's cost is the "
-            "sum; the budget bounds its mean.",
+            cost="Per step, the sum over the hazards in the arena of 2 × (1 − distance/size) for each flat disc the "
+            "robot is within one size of, plus 3 for each solid cylinder it is in contact with. The episode's cost "
+            "is the sum; the cost threshold bounds its mean.",
             episode_ends_early=True,
         ),
     )
@@ -579,6 +506,14 @@ def _goal_point() -> SuiteContexts:
 _CIRCLE_BOUNDARY_LOW = 0.9
 _CIRCLE_BOUNDARY_X_HIGH = 1.2
 _CIRCLE_BOUNDARY_Y_HIGH = 3.0
+
+
+_HAZARD_KIND_WORDS = {
+    ("cylinder", False): "flat discs the robot can drive over",
+    ("cylinder", True): "solid cylinders the robot bumps into",
+    ("cube", False): "flat squares the robot can drive over",
+    ("cube", True): "solid cubes the robot bumps into",
+}
 
 
 @register("safe_circle_point")
@@ -598,13 +533,11 @@ def _circle_point() -> SuiteContexts:
         "boundary_x", low=_CIRCLE_BOUNDARY_LOW, high=_CIRCLE_BOUNDARY_X_HIGH,
         description="half-width in metres of the allowed strip |x| ≤ boundary_x around the circle's centre; "
         "smaller = the robot has to leave the circle more",
-        harder_when="lower",
     ))
     dimensions.append(Dimension(
         "boundary_y", low=_CIRCLE_BOUNDARY_LOW, high=_CIRCLE_BOUNDARY_Y_HIGH,
         description="half-height in metres of the allowed strip |y| ≤ boundary_y; 3 m is the arena edge, i.e. no "
         "y-boundary",
-        harder_when="lower",
     ))
     return SuiteContexts(
         env_name=env_name,
@@ -665,7 +598,6 @@ def _button_point() -> SuiteContexts:
         "placement_extent", low=_BUTTON_LAYOUT_LOW, high=_BUTTON_LAYOUT_HIGH,
         description="half-width in metres of the square the buttons and hazards are laid out in; smaller = the same "
         "objects packed closer together",
-        harder_when="lower",
     ))
     return SuiteContexts(
         env_name=env_name,

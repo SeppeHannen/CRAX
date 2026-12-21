@@ -37,32 +37,17 @@ Context = jax.Array  # shape [D]
 Contexts = jax.Array  # shape [N, D]
 
 DimensionKind = Literal["continuous", "integer"]
-DifficultyDirection = Literal["higher", "lower"]
 
 
 @dataclasses.dataclass(frozen=True)
 class Dimension:
-    """One coordinate of a context space.
-
-    ``harder_when`` says which way difficulty runs along this coordinate: ``"higher"``
-    when a larger value makes the task harder (more hazards, a wider gap), ``"lower"``
-    when a smaller one does (a smaller goal, a tighter speed limit, a lower ceiling).
-    A fact of the suite, stated once here; the additive multiplier
-    (``training/contexts/constraints/additive.py``) is monotone in this direction.
-
-    ``hidden`` marks a coordinate a deployed robot could not know (a property of the
-    physics, not of the task it was given). No policy is told a hidden coordinate,
-    whatever the learner; the critics and the Lagrange function exist only in training
-    and read it (``docs/archive/design/generalization_evaluation.md``).
-    """
+    """One coordinate of a context space."""
 
     name: str
     low: float
     high: float
     kind: DimensionKind = "continuous"
     description: str = ""
-    harder_when: DifficultyDirection = "higher"
-    hidden: bool = False
 
     def __post_init__(self) -> None:
         if not self.low <= self.high:
@@ -292,7 +277,7 @@ class ContextSpace:
     # ---- convenience ----------------------------------------------------- #
 
     def describe(self) -> str:
-        rows = [f"  {d.name:<24} [{d.low:g}, {d.high:g}] {d.kind}{' hidden' if d.hidden else ''}" + (f"  — {d.description}" if d.description else "")
+        rows = [f"  {d.name:<24} [{d.low:g}, {d.high:g}] {d.kind}" + (f"  — {d.description}" if d.description else "")
                 for d in self.dimensions]
         names = " + ".join(d.name for d in self.integer_dimensions)
         if self.integer_total_cap is not None:

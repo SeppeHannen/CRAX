@@ -1,15 +1,14 @@
 """The two switches that make the learner contextual, from the CLI to ``train(...)``.
 
 A context run's learner is named by how it holds the **constraint** — one λ for
-the whole training distribution (``scalar``), or a function of the context
-λ(ω) in one of two function classes (``network``, ``additive``;
-``training/contexts/constraints/``) — and by what the **policy** observes — its
-sensors only (blind), or its context too (told), except the coordinates no
-deployed robot could know (``Dimension.hidden``). The critics observe the whole
-context in every context run. The reasons are
-``docs/archive/design/contextual_learner.md``; this module turns the words into the
-trainer arguments that realise them and into the arm label the dashboard groups
-runs by.
+the whole training distribution (``scalar``), or a multiplier network λ(ω) that
+holds it for every context (``network``; ``training/contexts/constraints/``) —
+and by what the **policy** observes — its sensors only (blind), or its context
+too (told). The critics observe the context in every context run. In the
+thesis's words: ``network`` with ``told`` is F2, ``network`` with ``blind`` is
+F3, and ``scalar`` is the aggregate constraint of F0 and F1. This module turns
+the words into the trainer arguments that realise them and into the arm label
+the dashboard groups runs by.
 """
 from __future__ import annotations
 
@@ -18,11 +17,11 @@ import functools
 from typing import Any, Dict, Literal, Protocol, Tuple, get_args
 
 from training.agents.ppo_lag.constraint import LagrangeConstraint
-from training.contexts.constraints import AdditiveConstraint, NetworkConstraint
+from training.contexts.constraints import NetworkConstraint
 from training.contexts.networks import make_contextual_ppo_networks
 from training.contexts.space import ContextSpace
 
-Constraint = Literal["scalar", "network", "additive"]
+Constraint = Literal["scalar", "network"]
 PolicyContext = Literal["blind", "told"]
 CONSTRAINTS: Tuple[str, ...] = get_args(Constraint)
 POLICY_CONTEXTS: Tuple[str, ...] = get_args(PolicyContext)
@@ -57,7 +56,7 @@ class Learner:
 
     @property
     def label(self) -> str:
-        """The words, as they appear in the arm label and the run name: ``"additive told"``."""
+        """The words, as they appear in the arm label and the run name: ``"network told"``."""
         return f"{self.constraint} {self.policy_context}"
 
     @property
@@ -69,16 +68,13 @@ class Learner:
         constraint is the agent's own default."""
         if self.constraint == "network":
             return NetworkConstraint(space)
-        if self.constraint == "additive":
-            return AdditiveConstraint(space)
         raise ValueError(f"the {self.constraint!r} learner holds no per-context constraint")
 
     def policy_context_columns(self, space: ContextSpace) -> Tuple[int, ...]:
-        """The columns of ω the policy reads: none when blind; when told, every coordinate a
-        deployed robot could know."""
+        """The columns of ω the policy reads: none when blind, all of them when told."""
         if self.policy_context == "blind":
             return ()
-        return tuple(index for index, dimension in enumerate(space.dimensions) if not dimension.hidden)
+        return tuple(range(space.size))
 
     def train_kwargs(self, space: ContextSpace) -> Dict[str, Any]:
         """The trainer arguments for a run whose contexts lie in ``space`` (its protocol's contexts).

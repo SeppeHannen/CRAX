@@ -7,9 +7,8 @@ distribution and nowhere else (``docs/archive/design/contextual_learner.md``). H
 constraint ``C(π, ω) ≤ d`` is held for every ω through a multiplier that is a
 function of the context: a small network ``f_ψ`` over the context, normalised to
 Ω's box, through a positive map. The policy loss weights each transition by the
-multiplier of the context it was generated in. The other per-context form,
-monotone and additive in the factors of ω, is ``additive.py``; the shared
-machinery (targets, metrics) is ``fitted.py``.
+multiplier of the context it was generated in. The targets and the metrics of
+the fit are ``fitted.py``.
 
 **The update is the integrator, projected onto the function class.** After a
 round, every transition names where its context's multiplier should move by
@@ -53,10 +52,10 @@ from training.contexts.rollout import TRANSITION_CONTEXT_KEY
 from training.contexts.space import ContextSpace
 
 HIDDEN_LAYER_SIZES: Tuple[int, ...] = (64, 64)
-# Adam steps towards the round's targets, and their size. Measured 2026-10-14 on goal-point's Ω against the
-# integrator: at (32, 3e-3) the function tracks a scalar λ to within 0.06 over 40 rounds and reproduces
-# the per-hazard-total integrator value under uniform sampling to within 0.02; fewer steps lag, a larger
-# rate overshoots.
+# Adam steps towards the round's targets, and their size. Measured 2026-10-14 against the integrator, on
+# the context space goal-point had then (a count per hazard kind and the goal radius): at (32, 3e-3) the
+# function tracks a scalar λ to within 0.06 over 40 rounds and reproduces the integrator's value per
+# hazard total under uniform sampling to within 0.02; fewer steps lag, a larger rate overshoots.
 FIT_STEPS = 32
 FIT_LEARNING_RATE = 3e-3
 
@@ -93,30 +92,26 @@ def _inverse_softplus(value: float) -> float:
 
 @dataclasses.dataclass(frozen=True)
 class NetworkConstraint:
-    """λ_ψ(ω) over ``space`` (a :class:`~training.agents.ppo_lag.constraint.LagrangeConstraint`).
-
-    ``seed`` initialises the hidden layers; the output layer is deterministic (zero
-    weights), so the initial function is the constant ``initial_lambda`` whatever the seed.
-    """
+    """λ_ψ(ω) over ``space`` (a :class:`~training.agents.ppo_lag.constraint.LagrangeConstraint`)."""
 
     space: ContextSpace
-    seed: int = 0
 
     @property
     def extra_fields(self) -> Tuple[str, ...]:
         return (TRANSITION_CONTEXT_KEY,)
 
-    def initial_multipliers(self, initial_value: float) -> MultiplierFunctionState:
-        """ψ such that ``λ_ψ(ω) = initial_value`` for every ω. Softplus is never exactly 0, so
-        the initial value must be positive; a scalar λ may start at 0 because its projection
-        can sit there, a function's cannot."""
+    def initial_multipliers(self, initial_value: float, key: jax.Array) -> MultiplierFunctionState:
+        """ψ such that ``λ_ψ(ω) = initial_value`` for every ω. ``key`` draws the hidden layers; the
+        output layer has zero weights, so the initial function is that constant whatever the key.
+        Softplus is never exactly 0, so the initial value must be positive; a scalar λ may start
+        at 0 because its projection can sit there, a function's cannot."""
         if not initial_value > 0.0:
             raise ValueError(
                 f"a per-context multiplier λ_ψ(ω) = softplus(f_ψ(ω)) cannot start at {initial_value}; pass "
                 f"--initial_lambda_lagr > 0 (it is the constant the function starts from)"
             )
         module = _PreActivation(hidden_layer_sizes=HIDDEN_LAYER_SIZES, initial_output=_inverse_softplus(initial_value))
-        parameters = module.init(jax.random.PRNGKey(self.seed), jnp.zeros((1, self.space.size)))
+        parameters = module.init(key, jnp.zeros((1, self.space.size)))
         return MultiplierFunctionState(parameters=parameters, optimizer_state=_optimizer().init(parameters))
 
     def per_transition(self, multipliers: MultiplierFunctionState, state_extras: StateExtras) -> jax.Array:

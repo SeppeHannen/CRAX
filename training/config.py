@@ -121,9 +121,9 @@ def add_shared_training_args(parser: argparse.ArgumentParser) -> argparse.Argume
                              "the protocol's contexts, uniformly (evaluation/uniform/*). Same grammar as "
                              "--context_distribution; it may name contexts the evaluation protocol holds out of training.")
     parser.add_argument("--evaluation_protocol", type=str, default="none",
-                        help="Which contexts are held out of training to test the policy on "
-                             "(docs/archive/design/generalization_evaluation.md). 'none' (default) = train on all of Ω. "
-                             "A suite's named protocol ('hazard_total', 'drag' or 'combination' on safe_goal_point): "
+                        help="Which contexts are held out of training to test the policy on. "
+                             "'none' (default) = train on all of Ω. "
+                             "A suite's named protocol ('held_out_kinds' on safe_goal_point: the training contexts and the kinds of held-out contexts of the thesis): "
                              "the training distribution samples only the protocol's training contexts, and the policy "
                              "is also evaluated on them (evaluation/training/*) and on each held-out region "
                              "(evaluation/<region>/*).")
@@ -134,15 +134,14 @@ def add_shared_training_args(parser: argparse.ArgumentParser) -> argparse.Argume
     # The learner of a context run (docs/archive/design/contextual_learner.md). The critics
     # see the context in every context run; these two switches say how the constraint
     # is held and whether the policy sees the context. Both need --context_distribution.
-    parser.add_argument("--constraint", type=str, choices=["scalar", "network", "additive"], default="scalar",
+    parser.add_argument("--constraint", type=str, choices=["scalar", "network"], default="scalar",
                         help="How PPO-Lagrange holds the constraint: 'scalar' = one λ updated from the batch's mean cost "
-                             "(the published method); 'network' = λ(ω) a small MLP over the context; 'additive' = λ(ω) a sum of "
-                             "per-factor terms, each monotone in difficulty. Both per-context forms are moved by the same "
-                             "integrator, per context. Need --alg ppo_lag and a context distribution.")
+                             "(the published method; the aggregate constraint); 'network' = a multiplier network λ(ω) over "
+                             "the context, moved by the same integrator per context (the per-context constraint). "
+                             "'network' needs --alg ppo_lag and a context distribution.")
     parser.add_argument("--policy_context", type=str, choices=["blind", "told"], default="blind",
-                        help="What the policy observes of its context ω: 'blind' = its sensors only; 'told' = the context "
-                             "vector too, so it can hold a different reward–cost trade-off per context. The critics "
-                             "always observe ω in a context run.")
+                        help="What the policy observes of its context ω: 'blind' = its sensors only (context-blind); "
+                             "'told' = the context too (context-conditioned). The critics always observe ω in a context run.")
     parser.add_argument("--record_episodes", type=int, default=0,
                         help="Keep this many of every evaluation's episodes whole, per evaluation distribution, with "
                              "the learner's view of each step (critics, λ, advantages), as episode records in the run's "

@@ -26,9 +26,7 @@ from training.contexts.distributions import AssignedContexts, FixedContext, Prio
 from training.contexts.training_curriculum import training_curriculum_metrics
 from training.contexts.protocol import NO_PROTOCOL, TRAINING_REGION, Cell, EvaluationProtocol, HeldOutRegion
 from training.contexts.registry import (
-    COMBINATION_PROTOCOL,
-    DRAG_PROTOCOL,
-    HAZARD_TOTAL_PROTOCOL,
+    HELD_OUT_KINDS_PROTOCOL,
     SuiteContexts,
     registered_environments,
     suite_contexts,
@@ -37,7 +35,7 @@ from training.contexts.episodes import EpisodeTracker
 from training.contexts.rollout import SLOT_INDEX_KEY, TRANSITION_CONTEXT_KEY, CompletedEpisodes, RoundRollout, Transitions
 from training.contexts.statistics import EpisodeStatistic, Fold, MeanAbsolute
 from training.contexts.round_hook import ContextRoundHook
-from training.contexts.constraints import AdditiveConstraint, NetworkConstraint
+from training.contexts.constraints import NetworkConstraint
 from training.contexts.learner import CONSTRAINTS, POLICY_CONTEXTS, Learner
 from training.contexts.networks import make_contextual_ppo_networks
 from training.contexts.observation import CONTEXT_OBSERVATION_KEY, SENSORS_KEY, ContextObservationWrapper
@@ -78,14 +76,11 @@ __all__ = [
     "Evaluation",
     "Learner",
     "POLICY_CONTEXTS",
-    "AdditiveConstraint",
     "NetworkConstraint",
     "SENSORS_KEY",
     "ContextObservationWrapper",
     "TRAINING_EVALUATION",
-    "COMBINATION_PROTOCOL",
-    "DRAG_PROTOCOL",
-    "HAZARD_TOTAL_PROTOCOL",
+    "HELD_OUT_KINDS_PROTOCOL",
     "NO_PROTOCOL",
     "TRAINING_REGION",
     "AssignedContexts",

@@ -19,6 +19,10 @@ from training.agents.ppo_lag.constraint import LagrangeConstraint, ScalarConstra
 from training.agents.ppo import networks as ppo_networks
 from training.agents.ppo import train as ppo_train
 
+# The run's seed gives the multipliers a key of their own: folded in under this number, it is none of the
+# keys the trainer splits off the same seed for the networks and the environments.
+MULTIPLIER_KEY_STREAM = 0x6D756C74  # "mult"
+
 Metrics = types.Metrics
 
 # Re-export TrainingState for backward compatibility
@@ -173,7 +177,9 @@ def train(
     # aux_state holds the constraint's multiplier state: a [1] array for a scalar λ, a network's
     # parameters for λ(ω). Built here so an initial value the constraint cannot represent is
     # refused before anything is reset or compiled.
-    initial_multipliers = lagrange_constraint.initial_multipliers(initial_lambda_lagr)
+    initial_multipliers = lagrange_constraint.initial_multipliers(
+        initial_lambda_lagr, jax.random.fold_in(jax.random.PRNGKey(seed), MULTIPLIER_KEY_STREAM)
+    )
 
     def post_step_fn(training_state: TrainingState, metrics: Metrics, data: types.Transition) -> Tuple[TrainingState, Metrics]:
         """Updates the multipliers from the round's transitions, by the constraint's rule."""

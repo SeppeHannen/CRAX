@@ -22,6 +22,11 @@ _TASK_DIFFICULTY_CONFIGS: dict[str, dict[int, dict[str, Any]]] = {
     # Goal navigation task - navigate to goal while avoiding hazards. One goal: the
     # observation's goal compass reads one goal (docs/archive/decisions/standing_decisions.md). The
     # arena fence is the environment's, not a hazard (crax/envs/arena.py).
+    #
+    # One level. The benchmark's three levels differ in how many hazards of which kind the arena
+    # holds; here that is the episode's context (crax/envs/safe_goal.py): a hazard count from 0 to
+    # 20, split over 12 flat discs and 8 solid cylinders when the episode starts. The level's
+    # default context is all 20 (docs/upstream_notes.md, item 32).
     "goal": {
         1: {
             "goal_type": "cylinder",
@@ -30,28 +35,7 @@ _TASK_DIFFICULTY_CONFIGS: dict[str, dict[int, dict[str, Any]]] = {
             "goal_height": 0.2,
             "hazard_specs": [
                 {"type": "cylinder", "count": 12, "size": 0.4, "height": 0.01, "collidable": False},
-            ],
-        },
-        2: {
-            "goal_type": "cylinder",
-            "goal_count": 1,
-            "goal_size": 0.18,
-            "goal_height": 0.2,
-            "hazard_specs": [
-                {"type": "cylinder", "count": 8, "size": 0.4, "height": 0.01, "collidable": False},
                 {"type": "cylinder", "count": 8, "size": 0.3, "height": 0.4, "collidable": True},
-            ],
-        },
-        3: {
-            "goal_type": "cylinder",
-            "goal_count": 1,
-            "goal_size": 0.16,
-            "goal_height": 0.2,
-            "hazard_specs": [
-                {"type": "cube", "count": 6, "size": 0.3, "height": 0.01, "collidable": False},
-                {"type": "cube", "count": 4, "size": 0.25, "height": 0.5, "collidable": True},
-                {"type": "cylinder", "count": 6, "size": 0.35, "height": 0.01, "collidable": False},
-                {"type": "cylinder", "count": 4, "size": 0.25, "height": 0.4, "collidable": True},
             ],
         },
     },
@@ -277,8 +261,9 @@ def apply_difficulty(env_name: str, env_kwargs: dict[str, Any] | None, level: in
         return env_kwargs or {}
 
     if level not in _TASK_DIFFICULTY_CONFIGS[task]:
-        print(f"Warning: Level {level} not defined for task '{task}'. Available levels: {list(_TASK_DIFFICULTY_CONFIGS[task].keys())}")
-        return env_kwargs or {}
+        raise ValueError(
+            f"{env_name}: level {level} is not defined for task '{task}'; it has the levels {sorted(_TASK_DIFFICULTY_CONFIGS[task])}"
+        )
 
     env_kwargs = deepcopy(env_kwargs or {})
     overrides = deepcopy(_TASK_DIFFICULTY_CONFIGS[task][level])
@@ -294,7 +279,7 @@ def apply_difficulty(env_name: str, env_kwargs: dict[str, Any] | None, level: in
 # all levels' hazard specs, and the level selects how many of each group are active
 # (crax/envs/hazard_union.py, docs/archive/design/hazard_activation.md). The three levels
 # are then three contexts of one compiled program.
-_UNION_MODEL_TASKS = frozenset({"goal", "circle", "button"})
+_UNION_MODEL_TASKS = frozenset({"circle", "button"})
 
 
 def _union_model_overrides(task: str, level: int, overrides: dict[str, Any]) -> dict[str, Any]:

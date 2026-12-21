@@ -1,6 +1,6 @@
 """Replay a run's trained policy on chosen contexts and record the episodes for the reviewer.
 
-    .venv/bin/python -m training.replay --run <W&B run name> --contexts level:3 --episodes 64
+    .venv/bin/python -m training.replay --run <W&B run name> --contexts uniform --episodes 64
     .venv/bin/python -m training.review --records replays/<run name>
 
 The run's latest checkpoint is fetched from its W&B files (``checkpoints/<step>``,
@@ -58,11 +58,15 @@ from training.evaluation import EpisodeRecorder, LearnerView
 from training.types import Transition
 
 CHECKPOINTS_DIRECTORY = "checkpoints"
+# A stored learner state is restored into the structure of a fresh one, whose values are discarded. A multiplier
+# network cannot represent 0, so the fresh one starts at this value.
+STRUCTURE_ONLY_MULTIPLIER = 1.0
 NETWORK_CONFIG_FILE = "ppo_network_config.json"
-# The code a policy is made of: a commit that differs from the run's in any of these paths
-# would restore the checkpoint into a different policy.
+# The code a policy and its learner's view are made of: a commit that differs from the run's in any
+# of these paths would restore the checkpoint into a different policy or a different multiplier.
 POLICY_CODE: Tuple[str, ...] = (
     "crax/",
+    "study/context_space.py",
     "training/acme/",
     "training/networks.py",
     "training/distribution.py",
@@ -74,6 +78,7 @@ POLICY_CODE: Tuple[str, ...] = (
     "training/contexts/registry.py",
     "training/contexts/wrapper.py",
     "training/contexts/distributions/",
+    "training/contexts/constraints/",
 )
 
 
@@ -163,7 +168,7 @@ def learner_from_checkpoint(checkpoint_directory: pathlib.Path, run_config: argp
     # The learner state's structure is the agent's own: a fresh learner's, before any training.
     learner_state = checkpoint_module.load_learner_state(checkpoint_directory, like={
         LEARNER_COST_VALUE: network.cost_value_network.init(jax.random.PRNGKey(0)),
-        LEARNER_AUX_STATE: constraint.initial_multipliers(0.0),
+        LEARNER_AUX_STATE: constraint.initial_multipliers(STRUCTURE_ONLY_MULTIPLIER, jax.random.PRNGKey(0)),
     })
     parameters = PPONetworkParams(policy=policy, value=value, cost_value=learner_state[LEARNER_COST_VALUE])
     return Learner(network, normaliser, parameters, learner_state[LEARNER_AUX_STATE], constraint)
@@ -198,7 +203,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", required=True, help="W&B run name (== id) of a context run trained with --store_model true")
     parser.add_argument("--contexts", nargs="+", required=True,
-                        help="context specs within the run's evaluation protocol, e.g. level:1 level:2 level:3, or uniform")
+                        help="context specs within the run's evaluation protocol, e.g. uniform, or level:1 level:2 for a suite with levels")
     parser.add_argument("--episodes", type=int, default=64, help="episodes per context, rolled out in parallel")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--deterministic", action="store_true", help="the mean action instead of the sampling policy the run was evaluated with")
