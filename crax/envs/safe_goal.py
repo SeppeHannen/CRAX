@@ -12,7 +12,7 @@ Usage:
 
 import os
 from abc import ABC, abstractmethod
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple, get_args
 
 import jax
 import mujoco
@@ -40,8 +40,35 @@ from crax.envs.hazards import HazardGroup, HazardSplits, _type_defaults_from_reg
 from crax.io import mjcf
 
 
+TurnActuator = Literal["velocity_servo", "torque"]
+"""How the agent's turn command acts on its yaw joint (``SafeGoal.__init__``, ``turn_actuator``).
+
+``velocity_servo`` (the benchmark's): the model's velocity actuator. At the 0.02 s time step of
+this environment it is unstable: its gain moves the yaw velocity by several rad/s in one physics
+step, and its force saturates. The yaw velocity then flips sign at every physics step, a command
+of up to half the range turns the agent by nothing, and the gyro reads that oscillation
+(``docs/upstream_notes.md``, item 33).
+
+``torque``: a torque proportional to the command, with the servo's largest torque at a full
+command. Against the yaw joint's damping it gives a turning rate proportional to the command
+and the same largest rate, 3 rad/s. An option for the experiment that compares the two.
+"""
+TURN_ACTUATORS: Tuple[str, ...] = get_args(TurnActuator)
+TURN_ACTUATOR_NAME = "z"
+
 # Which hazards are in the arena this episode, ``[num_hazards]`` of 0/1, in ``state.info``: drawn at reset.
 HAZARD_ACTIVATION_KEY = "hazard_activation"
+
+
+def _make_turn_torque_proportional_to_the_command(mj_model: mujoco.MjModel) -> None:
+    """Turn the model's velocity servo on the yaw joint into a motor whose force is the command
+    times the servo's largest force, so that a full command gives the torque it gave before."""
+    actuator = mujoco.mj_name2id(mj_model, mujoco.mjtObj.mjOBJ_ACTUATOR, TURN_ACTUATOR_NAME)
+    if actuator < 0:
+        raise ValueError(f"the model has no actuator named {TURN_ACTUATOR_NAME!r} to turn the agent with")
+    largest_force = float(mj_model.actuator_forcerange[actuator, 1])
+    mj_model.actuator_biasprm[actuator, :] = 0.0  # no velocity feedback
+    mj_model.actuator_gainprm[actuator, 0] = largest_force
 
 
 class SafeGoal(PipelineEnv, ABC):
@@ -124,6 +151,8 @@ class SafeGoal(PipelineEnv, ABC):
             lidar_max_dist: float = 3.0,
             lidar_alias: bool = True,
             hazard_compass_k: int = 8,
+            # How the turn command acts on the yaw joint (TurnActuator)
+            turn_actuator: TurnActuator = "velocity_servo",
             # Placement settings
             placement_extents: Tuple[float, float, float, float] = (-2.5, -2.5, 2.5, 2.5),
             agent_keepout: Optional[float] = None,
@@ -246,6 +275,10 @@ class SafeGoal(PipelineEnv, ABC):
             mj_model.opt.timestep = timestep
             mj_model.opt.iterations = 4
             mj_model.opt.ls_iterations = 4
+            if turn_actuator not in TURN_ACTUATORS:
+                raise ValueError(f"{type(self).__name__}: turn_actuator must be one of {TURN_ACTUATORS}, got {turn_actuator!r}")
+            if turn_actuator == "torque":
+                _make_turn_torque_proportional_to_the_command(mj_model)
         finally:
             # Clean up temporary XML file
             if os.path.exists(xml_path):

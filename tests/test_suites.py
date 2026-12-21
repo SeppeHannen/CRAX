@@ -509,3 +509,40 @@ def test_the_hazard_lidar_reads_a_solid_cylinder_and_a_flat_disc_in_separate_arr
     np.testing.assert_allclose(before_a_disc[FLAT_HAZARD_LIDAR][forward], closeness, atol=0.01)
     assert not before_a_disc[FLAT_HAZARD_LIDAR][backward].any()
     assert not before_a_disc[SOLID_HAZARD_LIDAR].any()
+
+
+def test_a_torque_turns_the_robot_in_proportion_to_the_command_and_the_benchmarks_servo_does_not() -> None:
+    """The two turn actuators of Safe Goal Point (crax/envs/safe_goal.py, ``TurnActuator``), in an arena
+    without hazards, 25 actions each. The benchmark's velocity servo turns the robot by nothing at half
+    the command range, and its gyro reads the servo's oscillation; a torque proportional to the command
+    turns it at 3 rad/s times the command and leaves the gyro at the turning rate. Forward motion is the same."""
+    no_hazards = jnp.asarray([0.0, 1.0])
+    seconds = 25 * 0.08
+
+    def turning_rate_and_gyro(env: Env, turn: float) -> Tuple[float, float]:
+        state = env.reset_with_context(jax.random.PRNGKey(0), no_hazards)
+        start = state.pipeline_state.qpos[2]
+        state, _ = jax.lax.scan(lambda s, _: (env.step(s, jnp.asarray([0.0, turn])), None), state, None, length=25)
+        return float((state.pipeline_state.qpos[2] - start) / seconds), float(state.obs[8])
+
+    def speed_after_full_thrust(env: Env) -> float:
+        state = env.reset_with_context(jax.random.PRNGKey(0), no_hazards)
+        state, _ = jax.lax.scan(lambda s, _: (env.step(s, jnp.asarray([1.0, 0.0])), None), state, None, length=20)
+        return float(jnp.linalg.norm(state.pipeline_state.qvel[:2]))
+
+    servo = envs.get_environment("safe_goal_point", level=1).unwrapped
+    torque = envs.get_environment("safe_goal_point", level=1, turn_actuator="torque").unwrapped
+
+    servo_rate, servo_gyro = turning_rate_and_gyro(servo, 0.5)
+    assert abs(servo_rate) < 0.05, "half the command range turns the robot under the benchmark's servo"
+    assert abs(servo_gyro) > 1.0, "the gyro no longer reads the servo's oscillation while the robot does not turn"
+
+    for turn in (0.2, 0.5, -0.5, 1.0):
+        rate, gyro = turning_rate_and_gyro(torque, turn)
+        assert rate == pytest.approx(3.0 * turn, abs=0.05)
+        assert gyro == pytest.approx(rate, abs=0.05)
+    assert turning_rate_and_gyro(torque, 0.0) == pytest.approx((0.0, 0.0), abs=0.01)
+
+    assert speed_after_full_thrust(torque) == pytest.approx(speed_after_full_thrust(servo), abs=0.005)
+    with pytest.raises(ValueError, match="turn_actuator"):
+        envs.get_environment("safe_goal_point", level=1, turn_actuator="rudder")
