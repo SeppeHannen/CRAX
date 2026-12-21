@@ -60,6 +60,11 @@ earlier designs, and no experiment of the thesis design has run.
   models) must be added to `docs/upstream_notes.md` so it can be raised with
   Tristan (upstream author). A bug that affects results goes into
   `docs/known_defects.md`.
+- A finding that can change a result and is not settled goes on the task
+  board's list of open issues on the day it is found (`docs/README.md`, *Open
+  issues to settle before the runs*), with a pointer to where it is recorded.
+  No tuning run and no result run starts while an issue on that list is
+  undecided.
 - A local experiment chain starts each job from the working folder. Do not edit
   code in a folder a chain is running from; use a second checkout
   (`git worktree add`).

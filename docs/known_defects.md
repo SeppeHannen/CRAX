@@ -123,9 +123,18 @@ experiment's write-up.
   `training_curriculum/*` metrics are not affected (one callback, host-side
   completion). Tests must not compare the two paths' outputs.
 
-- **The multiplier network starts from the same random weights in every run**
-  (recorded 2026-12-21, not fixed). `NetworkConstraint.seed` defaults to 0
-  (`training/contexts/constraints/network.py`) and the learner builds the
-  constraint without a seed (`training/contexts/learner.py`), so the run's seed
-  does not reach it. Runs with `--constraint network` that differ only in seed
-  share the initial hidden layers of the multiplier network.
+- **The multiplier network started from the same random weights in every run**
+  (recorded and fixed 2026-12-21). `NetworkConstraint` had a seed of its own
+  that defaulted to 0 and that nothing set, so the run's seed did not reach
+  it. Every run with `--constraint network` up to commit `b82f22e` has the
+  same initial hidden layers in its multiplier network, whatever its seed:
+  the `network` arms of 2026-10-15 to 10-19. Since the fix the trainer hands
+  the constraint a key that follows the run's seed
+  (`training/agents/ppo_lag/train.py`).
+
+- **A replay could not restore a run with a multiplier network** (found and
+  fixed 2026-12-21). `training/replay.py` built the structure to restore the
+  learner state into with a multiplier of 0, which a multiplier network
+  refuses. The only test of that path used the additive form. It concerns
+  replays made from commit `b82f22e` or its recent ancestors; a replay that
+  ran is not wrong, since the fault stopped the replay.

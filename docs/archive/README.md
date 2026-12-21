@@ -26,12 +26,16 @@ or found broken is not found again the hard way.
   in `docs/`. The old layout is at the git tag `before-thesis-cleanup-2026-12`.
 
 This index was made on 2026-12-21 by reading every document. Statements about
-the code were checked by reading the code on that date. Measured numbers were
+the code were checked by reading the code on that date, at commit `b82f22e`.
+Later on the same day Safe Goal Point got the thesis's context, protocol and
+formulations (`docs/README.md`, steps 2 to 4); the rows below say where that
+changed what a document describes. Measured numbers were
 not measured again. Line numbers (l.) are those of the archived files.
 
 ## Before you build something
 
-The rows follow "What the code needs before the experiments can run" in
+Rows 1 to 4 are built since 2026-12-21; their documents say why the code is
+as it is. The rows follow "What the code needs before the experiments can run" in
 `thesis/appendices/review_notes.tex`.
 
 | To build | Read | What it tells you |
@@ -46,7 +50,7 @@ The rows follow "What the code needs before the experiments can run" in
 | | `experiments/2026-10-15_goal_point_learners_500M.md` l.130-139 | Policies that receive the context first stand still, then recover by 500 M |
 | | `design/training_round.md` l.84-123 | The round size sets how often the multiplier moves. When `num_envs` changes, hold `batch_size × num_minibatches` |
 | | `docs/upstream_notes.md` items 21 and 25 | The multiplier rate is applied once per round. The surface lidar is not the default |
-| 4. A seed for the multiplier network | `docs/known_defects.md`, last entry | The run's seed does not reach it |
+| 4. A seed for the multiplier network | `docs/known_defects.md`, the entry on the multiplier network's weights | Until 2026-12-21 the run's seed did not reach it |
 | 5. SCG, and PLR with cells as levels | `design/prioritized_level_replay.md` l.101-181, l.272-277 | How PLR was fitted to a frozen-per-round distribution. Why a grid of cells was not built then. The score is over a whole episode and is carried per slot for about 12 rounds. Broadcasting PLR's parameters over all slots cost 300 MB per round |
 | | `design/learning_signals.md` | How a distribution gets per-episode numbers from the learner. A per-episode statistic must be an associative fold; a median is not possible |
 | | `design/intended_vs_realised_curriculum.md`, *Definitions* and *Why they differ* | The contexts a distribution samples and the contexts the transitions of a round came from are different things |
@@ -94,14 +98,14 @@ These are recorded only in an archived document. None is in
 
 | Document | What it holds | Skip, and where it no longer matches the code |
 |---|---|---|
-| `generalization_evaluation.md` (2026-11-10) | the previous design: four learners, three protocols, scoring per cell; the drag measurements | Skip *Curriculum methods*, *Open points*. The protocols in the code still match it. It says the additive form and the surface lidar are defaults; neither is |
-| `contextual_learner.md` (2026-10-14) | how the multiplier per context and the context observation are built | Skip the experiment table of §3, *Open, not in this change*. Matches the code |
+| `generalization_evaluation.md` (2026-11-10) | the previous design: four learners, three protocols, scoring per cell; the drag measurements | Skip *Curriculum methods*, *Open points*. Its three protocols, the additive form, the hidden drag and the six-coordinate context are no longer in the code |
+| `contextual_learner.md` (2026-10-14) | how the multiplier per context and the context observation are built | Skip the experiment table of §3, *Open, not in this change*. The network form and the context observation match the code; the additive form is no longer in it, and no coordinate is hidden from a policy |
 | `contexts_package.md` (2026-09-20) | map of `training/contexts` and its wiring | Skip *Not yet done*, *First experiment*. Names a test that was renamed; the space has a sixth coordinate now |
 | `prioritized_level_replay.md` (October) | PLR as a training distribution | Skip *Not done, with the reason*. Defaults match the code |
 | `learning_signals.md` (2026-10-11) | the contract between agent and distribution | Matches the code |
 | `intended_vs_realised_curriculum.md` (October) | sampled against experienced contexts | Skip *What to report*, *For the thesis*. Its round size (320 steps per slot) is not the code's (80) |
 | `training_round.md` (2026-09-20, 2026-10-18) | one compiled call is one training round; what the round size governs | Skip *Implied change*, which is built. Its early sections use the old round size |
-| `hazard_activation.md` (2026-09-22) | a hazard count as a per-episode value | Skip *Where the code goes*, which is built. A constant was renamed |
+| `hazard_activation.md` (2026-09-22) | a hazard count as a per-episode value | Skip *Where the code goes*, which is built. A constant was renamed. Activation and parking are as described; Safe Goal Point is no longer a union of three levels, and its context holds one hazard count that is split over the kinds at reset |
 | `context_spaces_by_suite.md` (2026-09-20) | what each suite's levels vary | Skip *Recommended order* and the plan table. Its status column is out of date. Other suites than Safe Goal Point |
 | `per_slot_constraints.md` (2026-09-20) | parallel environments may differ in data, not in shape or work | Contexts are now sampled inside the compiled step, not on the host |
 | `what_can_vary_per_slot.md` (2026-09-22) | which fields of an MJX model are values, and what a union model costs | Skip §8. Several line citations moved |
@@ -136,8 +140,8 @@ These are recorded only in an archived document. None is in
 
 The 2026-10-08 write-up is the model for the form of a write-up (`AGENTS.md`).
 The definitions and figure scripts of the two vision experiments are at the
-tag `experiments-2026-10`; those of the others are in `scripts/experiments/`
-and `scripts/analysis/`.
+tag `experiments-2026-10`; those of the others were removed on 2026-12-21 and
+are at commit `b82f22e` (`scripts/experiments/`, `scripts/analysis/`).
 
 ### Top level and `before_2026-11/`
 
@@ -162,10 +166,14 @@ checked against the sources.
 
 | Read | What it is |
 |---|---|
-| `zero-shot-generalisation-survey.md` | the full text of Kirk et al. 2023. `training/contexts/protocol.py` takes the term "evaluation protocol" from its §4.2. The thesis's notes read only its Sections 1 and 4.1 to 4.3 |
 | `synthesis.md` | the merged result of two searches on curricula under constraints. l.4-8 says what was verified: the paper ids resolved, and the quotes from two papers were checked by hand. Its section *Reading for the thesis chapter* is advice for an abandoned direction |
 | `chatgpt-deep-research-contextwise-constraint.md` | the only prior-art search on a multiplier per context (2026-11-04). Unverified leads |
 | `runs/*/evidence.csv` | the quotes behind `synthesis.md`, with their locations |
+
+The full text of the survey of Kirk et al. (2023, JAIR 76) was in this folder until 2026-12-21 and was removed,
+because it is a copyrighted paper. Archived documents that cite `literature/zero-shot-generalisation-survey.md`
+mean the paper. The thesis cites it as `kirk2023survey` and has notes on it
+(`thesis/notes/literature/references_part_2.md`).
 
 Process only: `protocol.md`, the two prompt files, the two raw outputs of
 October (`claude-deep-research.md`, `chatgpt-deep-research.md`, repeated in

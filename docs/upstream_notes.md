@@ -15,11 +15,13 @@ that start with `archive/` are documents written for earlier designs
    are level 1. Fixed in `crax/envs/difficulty.py`.
 2. `crax/fluid.py` `jp.clip(a_min=)` broke the swimmer on the installed JAX.
    Fixed (`min=`).
-3. Goal union model: hazard size within a group is the union's max (level 3's
-   discs 0.4 not 0.35, solid cylinders 0.3 not 0.25); every level carries 30
-   hazard bodies (12 collidable). Measured cost: 85 k SPS vs 228 k for the
-   stock level-1 model at 8192 envs (2.7×), the same for every layout — parked
-   collidable hazards cost what active ones do.
+3. *Replaced 2026-12-21 by item 32.* Until then goal-point was a union model
+   of the benchmark's three levels: hazard size within a group was the union's
+   max (level 3's discs 0.4 not 0.35, solid cylinders 0.3 not 0.25), and every
+   level carried 30 hazard bodies (12 collidable). Measured cost of that model:
+   85 k SPS vs 228 k for the stock level-1 model at 8192 envs (2.7×), the same
+   for every layout — parked collidable hazards cost what active ones do. The
+   model of item 32 has 20 hazard bodies (8 collidable); not measured yet.
 4. Goal's `goal_type` default changed cube → cylinder (the context's
    `goal_size` needs it). `SafeGoal` now raises for any other goal type.
 5. Circle level 1 observes 60-d (hazard blocks present, zero-valued); stock
@@ -37,7 +39,7 @@ that start with `archive/` are documents written for earlier designs
     The robot's XML has `timestep="0.002"` (× 4 = the paper's 0.008); the
     constructor of `SafeGoal` overrides it with 0.02.
 11. Stock goal has `goal_count: 2` but the compass observes only goal 1 (a
-    `TODO` in `safe_goal.py`). This fork sets `goal_count: 1` at every level
+    `TODO` in `safe_goal.py`). This fork sets `goal_count: 1`
     (`crax/envs/difficulty.py`; `archive/decisions/standing_decisions.md`); is
     two intended?
 12. The arena walls of goal and push were hazards: in the lidar as
@@ -46,7 +48,8 @@ that start with `archive/` are documents written for earlier designs
 13. Goal's hazard placement never fails: when no candidate fits it nudges and
     clips, so overcrowded layouts (hazards overlapping) are silent. Level 3 is
     at the limit — 4 % of its resets have one overlapping pair (with the union
-    model's 0.4 m discs; stock L3 has 0.35 m).
+    model's 0.4 m discs; stock L3 has 0.35 m). Not measured for the 20 hazards
+    of item 32.
 14. On every suite whose episodes run to the step limit (goal, push, circle,
     button …), all parallel environments reset together and stay in lockstep,
     so each PPO batch is one slice of the episode rather than a sample of it,
@@ -102,13 +105,12 @@ that start with `archive/` are documents written for earlier designs
     swings of 2–5 goals in his vision training? The candidates considered then
     (kind and extent in the lidar; memory; a contact-duration cost) each change
     the benchmark and are his call.
-25. Built for the cost-tail experiment (2026-10-19), opt-in and off by default,
-    so the benchmark's runs are unchanged: `hazard_lidar="surface_by_kind"` on
-    goal-point (78-dimensional observation, two arrays by kind, surface
-    closeness over the subtended arc). Every experiment since uses it, by
-    passing `--env_kwargs '{"hazard_lidar": "surface_by_kind"}'`: the
-    constructor's default is still `"centre"`, so an experiment definition that
-    leaves the argument out trains on the lidar of item 24. Also:
+25. **Goal-point's hazard lidar reads surfaces by kind**: two arrays of 16
+    sectors, the flat hazards' and the solid hazards', each the closeness of
+    the nearest surface over the arc it subtends (78-dimensional observation).
+    Built for the cost-tail experiment (2026-10-19) as an option; since
+    2026-12-21 it is the only hazard lidar of goal-point here, and the
+    benchmark's lidar of item 24 is removed from this fork. Also:
     the evaluator logs the median episode cost and the share of episodes over
     1× and 4× the budget whenever the agent hands it a budget (`CostTail`);
     PPO-Lagrange does, the others could. (A memory trace built for the same
@@ -118,9 +120,9 @@ that start with `archive/` are documents written for earlier designs
     (`crax/envs/safe_goal.py`, `_system_in`). The default is 1, which is the
     benchmark's physics unchanged (checked on CPU: positions identical bit for
     bit over 100 steps of 256 robots, same steps per second), so stock runs are
-    as before. It is the hidden factor of the generalization
-    evaluation (`archive/design/generalization_evaluation.md`): no policy
-    observes it. `PipelineEnv.pipeline_step` takes an optional system to step
+    as before. Until 2026-12-21 no policy observed it; since then it is
+    one of the two values of goal-point's context (item 32), and a
+    context-conditioned policy receives it. `PipelineEnv.pipeline_step` takes an optional system to step
     for it (`crax/envs/base.py`); without one it steps `self.sys` as before.
 27. The friction coefficients of the goal model have no effect on the point
     robot: it moves on two slide joints and has no vertical freedom, so its
@@ -155,13 +157,45 @@ that start with `archive/` are documents written for earlier designs
     `compute_hazard_costs`). The difference in cost was not measured. A merge
     will conflict with item 26: the third parameter of `pipeline_step` is
     `sys` here and `accumulate_contacts` upstream.
-31. Read from the code on 2026-12-21, not measured. (a) The union model of item
-    3 places hazard kinds in the order of their first appearance over the
-    levels: flat cylinders, solid cylinders, flat cubes, solid cubes
-    (`crax/envs/hazard_union.py`). Stock level 3 lists the cubes first, and
-    placement is sequential, so the layout for a given seed differs from stock.
-    (b) `SafeGoal` refuses two hazard specs of the same type and collidability
-    (`crax/envs/hazards.py`, `validate_active_counts`). (c) When no try finds
-    a free spot for a respawning goal, it is placed at the first object's
-    position, which is the robot's (`crax/envs/env_utils.py`,
-    `crax/envs/safe_goal.py`; stock code). Nothing reports it.
+31. Read from the code on 2026-12-21, not measured: when no try finds a free
+    spot for a respawning goal, it is placed at the first object's position,
+    which is the robot's (`crax/envs/env_utils.py`, `crax/envs/safe_goal.py`;
+    stock code). Nothing reports it. (Two other observations recorded here on
+    that day were about the union model of item 3 and went with it.)
+32. **Goal-point is the environment of the thesis** (2026-12-21;
+    `thesis/chapters/empirical_analysis.tex`, "Environment"). Its context is
+    (hazard count, drag). The model holds 12 flat discs of radius 0.4 m and 8
+    solid cylinders of radius 0.3 m, the sizes and largest counts of the
+    benchmark's levels 1 and 2. A hazard count from 0 to 20 is split over the
+    two kinds when an episode starts, every split equally likely, and the rest
+    are parked. The benchmark's three levels are gone: there is one level,
+    whose default context is all 20 hazards at drag 1. There are no flat
+    squares and no solid cubes (the benchmark's level 3). The goal radius is
+    0.2 m at every hazard count (the benchmark: 0.2, 0.18 and 0.16 by level).
+    A stock run of goal-point in this fork (`--context_distribution none`)
+    therefore trains on 20 hazards and is not a level of the benchmark.
+    Upstream's later commits are not merged (item 30): this fork is kept as
+    the code of the thesis. Asking for a level a task does not have now
+    raises; stock code printed a warning and built the environment from the
+    constructor's defaults, which for goal-point is 8 flat discs of radius
+    0.3 m.
+33. **Half of the turn action of the point robot does nothing, and the gyro
+    reads a limit cycle** (measured 2026-12-21 on CPU, goal-point without
+    hazards, 25 steps; the same on the stock code of the fork point). A turn
+    command of 0.5 or less in size turns the robot at 0.005 rad/s; 0.6 gives
+    0.82 rad/s, 0.8 gives 1.17 and 1 gives 2.99. Inside that dead zone the yaw
+    velocity alternates between +1.96 and −1.96 rad/s at every physics step,
+    so the heading does not change over the four physics steps of an action,
+    and the gyro in the observation reads a constant ±1.96 rad/s while the
+    robot does not turn. The yaw actuator is a velocity servo
+    (`crax/envs/assets/safe/point.xml`), and the constructor runs the model at
+    a time step of 0.02 s where its XML says 0.002 (item 10). Is the servo
+    stable at 0.002? Trained policies reach many goals, so they have learnt to
+    turn with large commands; what the dead zone and the gyro reading cost
+    them is not known. Seen in the same check and not looked into: at a reset
+    the accelerometer in the observation reads about (132, −566, 9.81) m/s².
+34. Read from the code on 2026-12-21: the constructors of the environments take
+    `**kwargs` and ignore what they do not know (`SafeGoal.__init__`;
+    `crax/envs/__init__.py` hands the same arguments to the environment and to
+    its adapter). An option that no longer exists, passed with
+    `--env_kwargs`, builds without an error and has no effect.
