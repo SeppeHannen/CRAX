@@ -21,6 +21,15 @@ Nothing in this folder states a research question or a design.
   SCG, the logging of the multipliers, the four evaluations or the loader from
   evaluation data to results.
 - Every document written for the earlier designs is in `docs/archive/`.
+- **A chain is running on the local GPU since 2026-12-21 18:18** from the
+  second checkout `../CRAX-turn` (branch `experiment/turn_actuator`, commit
+  `3a22125`): four runs of about 2.6 hours, W&B group `turn_actuator_500M`,
+  F2 and F3 with the benchmark's turn actuator and with a torque proportional
+  to the command (`upstream_notes.md`, item 33). Its progress is in
+  `../CRAX-turn/runs/logs/turn_actuator_500M_chain.log`. Do not edit files in
+  that folder while it runs. The measurements of the turn response are
+  written up in `experiments/2026-12-21_turn_actuator.md`; the results of
+  the four runs are still to be added to it.
 
 ## What is next
 
@@ -78,7 +87,7 @@ can change a result is added here on the day it is found.
 
 | Issue | Where it is recorded | What has to be decided |
 |---|---|---|
-| Half of the robot's turn action does nothing, and the gyro in the observation reads a limit cycle. The benchmark's, not this fork's | `upstream_notes.md`, item 33 | fix it (the benchmark's dynamics change), or accept it and state it in the thesis. Ask Tristan |
+| Half of the robot's turn action does nothing, and the gyro in the observation reads a limit cycle. The benchmark's, not this fork's | `upstream_notes.md`, item 33; `experiments/2026-12-21_turn_actuator.md` | fix it (the benchmark's dynamics change), or accept it and state it in the thesis. Ask Tristan |
 | Contact with a solid hazard is read after the last physics substep of a step only; upstream now counts a touch at any substep | `upstream_notes.md`, item 30 | decided: not merged. The thesis's list of differences from the benchmark has to say so |
 | With many hazards a layout can have overlapping hazards, and a respawning goal that finds no free spot is placed on the robot. Neither is reported, and neither was measured for the 20 hazards of this model | `upstream_notes.md`, items 13 and 31 | measure how often both happen at 16 to 20 hazards; accept or fix |
 | `episodic/*` is lost on some rounds (a race in the benchmark's logger) | `known_defects.md`; `upstream_notes.md`, item 15 | fix (a lock), or make sure no result reads `episodic/*` |
@@ -99,7 +108,7 @@ can change a result is added here on the day it is found.
 | `docs/known_defects.md` | faults in code or recorded data that a reader of results must know. Kept current |
 | `docs/upstream_notes.md` | upstream bugs, and where this fork changes the benchmark (numbered; for Tristan). Kept current |
 | `docs/access.md` | GitHub, W&B and Snellius from a new machine, and how to check each |
-| `docs/experiments/` | write-ups of runs of the thesis design (none yet) |
+| `docs/experiments/` | write-ups of experiments on the code of the thesis design; their figures come from scripts in `scripts/analysis/` |
 | `docs/archive/` | everything written for earlier designs, with an index. Never says what to do |
 | `docs/VISION_TRAINING.md`, `README.md`, `SETUP.md`, `ROADMAP.md` | upstream's documents, not ours |
 
