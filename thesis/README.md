@@ -28,7 +28,7 @@ certain.
 | `appendices/proofs.tex`, `implementation.tex`, `protocol.tex` | Appendices A to C |
 | `appendices/review_notes.tex` | Notes for the author: open decisions, what the code still needs, what was verified. Printed at the end of the PDF; not part of the thesis |
 | `references.bib` | 129 entries, each checked against a primary source |
-| `figure_scripts/planned_results.py` | Produces every mock table and figure of Chapter 5 from synthetic data |
+| `figure_scripts/planned_results.py` | Writes every mock table and figure of Chapter 5 from synthetic data. The code is the package `study/` at the root of the repository; the script runs it |
 | `figures/planned/`, `tables/planned/` | Its output: 15 figures and 14 tables |
 | `figures/` | The TU/e logo and the picture of the environment |
 | `notes/DESIGN.md` | Condensed index of the design, the settled decisions and the open points |
@@ -48,9 +48,10 @@ then `pdflatex` four times, because the page references in the bibliography sett
 python figure_scripts/planned_results.py figures/planned tables/planned
 ```
 
-This needs numpy and matplotlib. All numbers come from the function `synthetic_study`. To produce the real tables
-and figures, replace it by a loader that returns the same `Study` structure from the evaluation data and the
-training logs. Every measure, estimate, table and figure is computed from the `Study`.
+This needs numpy and matplotlib (from this folder: `../.venv/bin/python`). The context space, the measures, the
+statistics and every table and figure are the package `study/` at the root of the repository. All numbers come from
+`study.synthetic.synthetic_study`. The real tables and figures come from a loader that returns the same `Study`
+structure from the evaluation data and the training logs.
 
 ## Switches in `thesis.tex`
 

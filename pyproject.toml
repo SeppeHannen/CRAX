@@ -83,7 +83,7 @@ crax-train-curriculum = "training.train_curriculum:main"
 crax-train-transfer = "training.train_transfer:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["crax", "training"]
+packages = ["crax", "training", "study"]
 
 [tool.isort]
 force_single_line = true

@@ -74,13 +74,16 @@ Conventions of Chapter 5
 
 ## Mock tables and figures
 
-- All 14 tables and 15 figures come from `figure_scripts/planned_results.py`. From this folder:
-  `python figure_scripts/planned_results.py figures/planned tables/planned` (needs numpy and matplotlib).
-- After changing the script, regenerate everything and read `git diff tables/planned`: a table that should not have
+- All 14 tables and 15 figures come from the package `study/` at the root of the repository;
+  `figure_scripts/planned_results.py` runs it. From this folder:
+  `../.venv/bin/python figure_scripts/planned_results.py figures/planned tables/planned` (numpy and matplotlib).
+- After changing `study/`, regenerate everything and read `git diff tables/planned`: a table that should not have
   changed must be identical. A new synthetic policy therefore gets a random generator of its own.
-- Every figure except `context_space` carries the note "Mock-up from synthetic data. Not a result."; `main` adds it.
-- When real data exist, replace `synthetic_study` by a loader that returns the same `Study` structure. Then remove
-  the mock-up notes and the "Mock-up from synthetic data." sentence of each caption.
+  `tests/test_study.py` fails when the tables in `tables/planned` are not what the code writes.
+- Every figure except `context_space` carries the note "Mock-up from synthetic data. Not a result.";
+  `study.report.write_report` adds it for a mock-up.
+- When real data exist, a loader returns the same `Study` structure as `study.synthetic.synthetic_study`. Then the
+  mock-up notes and the "Mock-up from synthetic data." sentence of each caption go.
 
 ## Build and checks before handing work back
 

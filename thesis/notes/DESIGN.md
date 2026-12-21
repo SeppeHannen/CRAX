@@ -156,8 +156,9 @@ difference between the two changes. The formulation that changes less is the mor
 
 ## 8. Mock results
 
-Every table and figure of Sections 5.7 to 5.10 is a mock-up from invented data, produced by
-`figure_scripts/planned_results.py` (see `README.md`). After the experiments only the data change.
+Every table and figure of Sections 5.7 to 5.10 is a mock-up from invented data, produced by the package `study/`
+at the root of the repository through `figure_scripts/planned_results.py` (see `README.md`). After the experiments
+only the data change.
 
 Tables (`tables/planned/<name>.tex`, label `tab:<name with hyphens>`): `sq1_1`, `sq1_2`, `sq1_3`, `sq2_1`, `sq2_2`,
 `sq2_3`, `sq2_4`, `sq3_1_uniform`, `sq3_1_plr`, `sq3_1_scg`, `sq3_1_reference`, `sq3_2`, `sq3_3`, `rq4`.
