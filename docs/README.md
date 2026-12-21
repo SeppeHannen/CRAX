@@ -33,6 +33,23 @@ Nothing in this folder states a research question or a design.
   written up in `experiments/2026-12-21_turn_actuator.md`; the results of
   the four runs are still to be added to it.
 
+## Where the next session starts
+
+1. **The chain's results.** When the four runs of `turn_actuator_500M` have
+   ended (about 03:30 on 2026-12-22), read them and add them to
+   `experiments/2026-12-21_turn_actuator.md`: return and cost on the training
+   contexts and on each kind of held-out context, F2 and F3, with either turn
+   actuator; how the policies use the turn command (their recorded episodes);
+   the time per run. One seed each: say what cannot be concluded. Then remove
+   the second checkout (`git worktree remove ../CRAX-turn`); the branch
+   `experiment/turn_actuator` stays.
+2. **Step 5 below**, which starts with a decision for Seppe: which evaluations
+   a run performs while it trains.
+
+The thesis folder has uncommitted changes that are Seppe's own work in
+progress; two sentences of `thesis/appendices/implementation.tex` in it are
+the turn actuator's (2026-12-21). Do not commit or overwrite them.
+
 ## What is next
 
 Align the code with the thesis design, in the steps below. Each step is one
