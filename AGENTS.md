@@ -1,52 +1,71 @@
 # Agent instructions for this repository
 
-This is Giuseppe Hannen's fork of CRAX (Constrained RL Accelerated with JAX),
-extended for his TU/e graduation project: whether a constrained policy stays
-within its cost budget on environments it has not seen. Curriculum methods
-come in later, on the same evaluation.
+This is Seppe (Giuseppe) Hannen's fork of CRAX (Constrained RL Accelerated with
+JAX), extended for his TU/e Master's thesis, "Analysis of multi-task
+constrained reinforcement learning formulations under curricula and
+distribution shift". On CRAX Safe Goal Point the thesis compares a
+context-conditioned policy (F2) with a context-blind policy (F3), both under a
+per-context constraint, under three training distributions (Uniform, PLR,
+SCG), on training contexts and on held-out contexts.
+
+**The code does not implement the thesis design yet.** It was written for
+earlier designs, and no experiment of the thesis design has run.
 
 ## Before doing anything
 
-1. **Read `docs/acl/README.md`.** It is the task board. Find the step being
-   worked on, then read the documents listed under its *read first* column and
-   open the files under *touches*. Do not start from the code alone. The design
-   every current experiment follows is `docs/acl/design/generalization_evaluation.md`.
-   Nothing under `docs/acl/archive/` is current; do not read it to find out
-   what to do.
-2. Skim `/memories/repo/project.md` if available for the condensed history.
-   When it disagrees with `docs/acl/README.md`, the README wins.
-3. **Before calling work done, review the whole `git diff` as a stranger.**
+1. **Read the thesis design:** `thesis/README.md`, `thesis/AGENTS.md` and
+   `thesis/notes/DESIGN.md`. The Introduction
+   (`thesis/chapters/introduction.tex`) and Chapter 5
+   (`thesis/chapters/empirical_analysis.tex`) are Seppe's own text and the
+   source of truth for the research questions, the experimental design and the
+   vocabulary. The rest of `thesis/` was written by an AI model and is less
+   certain. Where a document, a comment or the code disagrees with those two
+   chapters, they are right. Report the disagreement; do not silently adapt
+   one to the other.
+2. **Read `docs/README.md`.** It is the task board: what is being worked on,
+   how to run, where things are.
+3. **`docs/archive/` never says what to do.** Every document there was written
+   for an earlier design. Read it only to learn what was already tried,
+   measured or found broken, and go in through its index,
+   `docs/archive/README.md`. A code comment that cites `docs/archive/...`
+   marks code written for an earlier design.
+4. **Before calling work done, review the whole `git diff` as a stranger.**
    Not the parts you remember writing — all of it, file by file. For every
    line ask: who reads this value, who calls this, does this check guard a
    case that can happen? Dead state, a defensive check on our own data, an
    assumption living in a comment instead of a `raise` — these are found by
    reading, not by tests. Then run the CPU tests.
-4. At the end of a piece of work, update the task board (status, new docs,
+5. At the end of a piece of work, update the task board (status, new docs,
    commit hash) so the next session is not in the dark.
 
 ## Standing rules
 
 - **Never start a GPU run without asking.** CPU tests are fine:
-  `JAX_PLATFORMS=cpu .venv/bin/python -m pytest tests/ -q -p no:cacheprovider`.
+  `JAX_PLATFORMS=cpu MUJOCO_GL=egl .venv/bin/python -m pytest tests/ -q -p no:cacheprovider`
+  (without `MUJOCO_GL` the rendering tests are skipped).
 - Use `.venv/bin/python`; bare `python` is not on PATH.
 - W&B is mandatory (entity/project pinned in `training/config.py`). Never add a
   way to run without it.
 - Contexts are **values on the `num_envs` axis, never shapes**. A new compiled
   program costs ~50 s; a per-slot value costs nothing.
-- Vocabulary: *context* $\omega \in \Omega$, *distribution* (not "teacher"),
-  *evaluation protocol* (which contexts are held out of training), *region*,
-  *cell*, *reference run*, *learner*, *arm*, *drag*, *round* = one training
-  step. Defined in `docs/acl/README.md`.
+- Vocabulary is the thesis's (`thesis/notes/DESIGN.md`, *Terms*): *context*
+  $x = (\delta, h)$ of *drag* and *hazard count*, *cell*, *formulation* (F0 to
+  F3), *cost threshold* $d$ (never "budget"), *multiplier*, *training
+  distribution*, *training contexts* and *held-out contexts*, *training
+  configuration* (T1 to T8), *reference policy*, *run*, *training round*.
+  The code still uses older names; `docs/README.md`, *Vocabulary*, maps them.
+  New text uses the thesis's terms. Code is renamed as part of a planned
+  change, not on the side.
 - Anything that changes the upstream benchmark's behaviour (baselines, wrappers,
-  models) must be added to `docs/acl/upstream_notes.md` so it can be raised with
-  Tristan (upstream author).
+  models) must be added to `docs/upstream_notes.md` so it can be raised with
+  Tristan (upstream author). A bug that affects results goes into
+  `docs/known_defects.md`.
 - A local experiment chain starts each job from the working folder. Do not edit
   code in a folder a chain is running from; use a second checkout
   (`git worktree add`).
-- Code is removed, not kept "available and off". The experiments that used it
-  stay reproducible through a git tag named in their write-ups
-  (`docs/acl/README.md`, *Code that was removed*).
-- Leave code uncommitted until Giuseppe has reviewed it; he asks for the
+- Code is removed, not kept "available and off". What used it stays
+  reproducible through a git tag (`docs/README.md`, *Code that was removed*).
+- Leave code uncommitted until Seppe has reviewed it; he asks for the
   commit. Then commit in small, described steps. Never push unasked.
 
 ## Code quality
@@ -87,13 +106,13 @@ Every change must raise the average quality of the repository. Concretely:
   Is there a limitation I can already name? Is there bookkeeping a missing
   concept would dissolve? A weak answer is not a caveat; it is the next
   iteration.
-- **One module per concept** (e.g. one file per context distribution); no
+- **One module per concept** (e.g. one file per training distribution); no
   utility grab-bags.
 - Tests are CPU-only and assert behaviour, not implementation.
 
 ## Pull-request write-ups
 
-Giuseppe reviews by following the data through the code, not file by file.
+Seppe reviews by following the data through the code, not file by file.
 The write-up lives with the PR, not in the repository (the PLR review of
 2026-10-09, commit 242f0a6, was the first in this form). Its spine is **the
 walk**: a call tree from the entry point (a CLI flag) to the last effect (a
@@ -120,15 +139,16 @@ Baum et al.; Knuth's literate programming):
 
 ## Experiment write-ups
 
-`docs/acl/experiments/2026-10-08_goal_point_uniform_staged_plr_500M.md` is the
-template: question → setup (one table, the exact command) → results as two or
-three figures, each followed by a few bullets saying what they show → what
-this changes in the plan. About a hundred lines. Figures come from a kept,
-typed script in `scripts/analysis/` and live in `figures/<experiment>/`. The
-document states the result, not how it was arrived at: no superseded runs, no
-narration of the analysis; a bug found on the way goes in
-`docs/acl/known_defects.md`. Say what a number means (a motionless policy
-"meets the budget").
+A write-up of a run of the thesis design goes in `docs/experiments/`. Its form
+is that of `docs/archive/experiments/2026-10-08_goal_point_uniform_staged_plr_500M.md`
+(the form only; that experiment belongs to an earlier design): question →
+setup (one table, the exact command) → results as two or three figures, each
+followed by a few bullets saying what they show → what this changes in the
+plan. About a hundred lines. Figures come from a kept, typed script in
+`scripts/analysis/` and live in `figures/<experiment>/`. The document states
+the result, not how it was arrived at: no superseded runs, no narration of the
+analysis; a bug found on the way goes in `docs/known_defects.md`. Say what a
+number means (a motionless policy "satisfies the constraint").
 
 Two rules for the analysis behind it. **Before attributing an effect to a
 change, show the change happened in that window** — "the curriculum fed harder
