@@ -50,6 +50,9 @@ a calibrated ζ) are not repeated here.
 
 ## Questions for Dr. Simão
 
+Dr. Simão is on holiday, so Seppe decides these in step 1.7 of
+`docs/PLAN.md` (2026-12-22). Record each decision here.
+
 1. Is the exact program on the 178 cells an acceptable form of Eq. 4?
 2. Which bound was meant by the reported ε: the paper's or the code's?
 3. May return and cost be estimated from all recent episodes, instead of from

@@ -6,7 +6,7 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 - **Full experimental design:** the Introduction and Chapter 5 of the thesis (short version in `thesis/notes/DESIGN.md`).
 
 **How to read this plan:**
-- **Status values:** `todo`, `doing`, `waiting` (for the named person or thing), `done`.
+- **Status values:** `todo`, `doing`, `waiting` (for the named person or thing), `done`, `dropped` (a decision made it unnecessary).
 - **Claude** in this plan means the AI agent that does the work, whichever model it is.
 - **File paths** start at the root of the repository.
 - **GPU** marks a step that runs on a GPU. Claude must ask Seppe before starting it.
@@ -16,8 +16,8 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 
 Last updated: 2026-12-22.
 
-- **Next for Seppe:** 0.2, then 1.1 to 1.7.
-- **Next for Claude:** 2.2 and 2.3.
+- **Next for Seppe:** 1.1 to 1.5 and 1.7.
+- **Next for Claude:** 2.2.
 
 | Phase | What it gives the thesis | Status |
 |---|---|---|
@@ -36,19 +36,20 @@ Last updated: 2026-12-22.
 | Milestone | Date |
 |---|---|
 | Thesis finished (Seppe's goal) | 1 January 2027 |
-| Last day to hand in | not known (0.2) |
+| Last day to hand in | 5 January 2027 |
 | Defence | about 30 January 2027 |
 | End of the Snellius budget | 31 October 2027 |
 
 | By | Seppe | Claude |
 |---|---|---|
-| 22 December | 0.2; send Dr. Simão the questions of 1.7 | 2.1 (done), 2.2, 2.3 |
+| 22 December | Start phase 1 | 2.1 (done), 2.2, 2.3 |
 | 23 December | Phase 1; read R.1 to R.4; 0.3 | 2.4 to 2.6 |
 | 24 December | 2.7 | 2.8; start phase 3 |
 | 25 to 31 December | Read R.5 to R.8; 6.3 to 6.5 | Phases 3, 4, and 5 |
-| 1 January | Phase 6 done, or a fixed date for the results | |
+| 1 January | Phase 6 done (the goal) | |
+| 5 January | 7.6: last day to hand in | |
 
-This schedule is tight. It works only if many jobs run in parallel on Snellius (measured in 2.4). If they do not, follow *If time runs short*.
+This schedule is tight. It works only if many jobs run in parallel on Snellius (six did in 2.4). If they do not, follow *If time runs short*.
 
 ### Two rules
 
@@ -60,8 +61,8 @@ This schedule is tight. It works only if many jobs run in parallel on Snellius (
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
 | 0.1 | Commit and push everything. | Claude | GitHub has all work. | done |
-| 0.2 | Ask for the last day to hand in for a defence around 30 January, and ask when the supervisors want the draft. | Seppe | *Dates* is filled in. | todo |
-| 0.3 | Review the new code: commits `ed5337c`, `0059569`, `5e2a098`, and `7d09112`. Start at `runs/reviews/2026-12-22_steps_5_to_10.md` (on Seppe's computer, not in git). | Seppe | Every result will come from this code, and Seppe trusts it. | todo |
+| 0.2 | Ask for the last day to hand in for a defence around 30 January, and ask when the supervisors want the draft. | Seppe | *Dates* is filled in. The last day to hand in is 5 January 2027. Still to ask: when the supervisors want the draft. | doing |
+| 0.3 | Review all changes of `generalization` compared to `main`, with Claude and Gemini as separate reviewers, in a new session (decided 2026-12-22). In parts: (1) the environment and the learner, (2) contexts, Uniform, and PLR, (3) evaluations and measures, (4) results and experiment definitions, (5) SCG, after 2.2. Compare the code with Chapter 5 and Appendices B and C. Nobody edits during the review; fix the checked findings afterwards. Earlier notes: `runs/reviews/2026-12-22_steps_5_to_10.md` (on Seppe's computer, not in git). | Seppe, Claude, Gemini | Every finding is fixed or accepted before phase 3. Every result will come from this code, and Seppe trusts it. | todo |
 | 0.4 | Get access to Snellius. | Seppe | Login works and 100,000 SBU are available. | done |
 
 ## Phase 1. Decide what the thesis will conclude
@@ -74,9 +75,9 @@ The conclusion is **advice on when to use F2 and when to use F3** for each situa
 | 1.2 | Choose the smallest difference that still matters (for example, 1 goal and 1 cost per episode). Without these thresholds, "no clear difference" cannot be separated from "too few seeds". | Seppe | Both numbers are in Chapter 5. | todo |
 | 1.3 | Decide the rule for a violated context. The current rule can miss a context whose mean cost is high due to rare expensive episodes (`docs/README.md`, *Open issues*). Proposed: keep the rule, and also report the share of episodes above 25. | Seppe | The choice is in Chapter 5. | todo |
 | 1.4 | Decide whether to report the multiplier variation a second time, over only the contexts that a training round sampled. The multiplier network also moves at contexts it did not sample, so the planned number includes that. SQ2.4 depends on this choice. | Seppe | The choice is in Chapter 5. | todo |
-| 1.5 | Decide whether to score only the final checkpoint or the last five checkpoints. Using five makes results depend less on when training stops. Estimated cost: about 1,700 SBU more, with 64 episodes per context for each of the five instead of 256 for the final one. | Seppe | The choice is in Chapter 5 and Appendix C. | todo |
-| 1.6 | Decide whether to test a larger policy network (*The architecture*). This adds 6 runs (about 2,000 SBU, estimated) and is not built yet. | Seppe | Decided yes or no. | todo |
-| 1.7 | Ask Dr. Simão: (a) the 7 questions in `docs/scg_choices.md`, (b) steps 1.1, 1.3, and 1.6, and (c) whether the propositions named in `thesis/appendices/review_notes.tex` are new. | Seppe | The answers are recorded in `docs/scg_choices.md`. If no answer arrives before phase 3, decide whether SCG stays, and settle 1.1, 1.3, and 1.6 without the answer. | todo |
+| 1.5 | Decide whether to score only the final checkpoint or the last five checkpoints. Using five makes results depend less on when training stops. Estimated cost: about 600 SBU more (at the speed measured in 2.4), with 64 episodes per context for each of the five instead of 256 for the final one. | Seppe | The choice is in Chapter 5 and Appendix C. | todo |
+| 1.6 | Decide whether to test a larger policy network (*The architecture*). | Seppe | Decided on 2026-12-22: no. The thesis keeps the networks of CRAX. | done |
+| 1.7 | Decide the 7 questions in `docs/scg_choices.md`, and whether SCG stays in the design. Dr. Simão is on holiday, so Seppe decides them (decided 2026-12-22). | Seppe | The decisions are recorded in `docs/scg_choices.md`. | todo |
 | 1.8 | Build the advice table in `study/` using the mock data. | Claude | The last table of the thesis exists before the first run starts. | todo |
 | 1.9 | Draft the conclusion three times in advance: (a) F2 is better, (b) no difference that matters, and (c) F3 is better. | Seppe, Claude | The planned data can support all three versions. | todo |
 
@@ -87,22 +88,22 @@ Training with F2 and F3 has run on a GPU (2.1). PLR, SCG, and the evaluations ha
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
 | 2.1 | **GPU.** Run a Snellius smoke test: ten rounds of F2 and F3 (`scripts/experiments/snellius_smoke.py`). Limit: at most 40 minutes, about 170 SBU. | Claude | Both runs appear in W&B (Weights & Biases) with a checkpoint and training log, with no errors. Result: W&B group `snellius_smoke_v3`, 2026-12-22, both finished without errors. | done |
-| 2.2 | **GPU.** Run short jobs with PLR and with SCG (`scripts/experiments/curricula_trial.py`). Run long enough for SCG to change its contexts: its first change comes after round 13, when the first full episodes end. | Claude | The training log shows that both curricula select contexts as intended. | todo |
-| 2.3 | **GPU.** Evaluate the same stored policy twice as Snellius jobs (`training.experiments.snellius_evaluations`). | Claude | Both outcomes are in W&B and are identical. | todo |
-| 2.4 | Measure from steps 2.1 to 2.3: hours per run, hours per evaluation, and how many jobs run at the same time. | Claude | *Compute* and *Dates* contain measured numbers. | todo |
-| 2.5 | If 1.6 is yes, implement the option for a larger policy network. | Claude | It passes a CPU test. | todo |
+| 2.2 | **GPU.** Run short jobs with PLR and with SCG (`scripts/experiments/curricula_trial.py`). Run long enough for SCG to change its contexts: its first change comes after round 13, when the first full episodes end. | Claude | The training log shows that both curricula select contexts as intended. Result (W&B group `curricula_trial`, 2026-12-22): all four runs finished. PLR works as intended. SCG follows its own rules, but the policy loses most of its return when the first hazards appear, partly or wholly through a scaling fault (`docs/README.md`, *Open issues*). The fault is fixed: all sensors now have fixed limits. Still to do: the repeat with Uniform and SCG (W&B group `curricula_trial_fixed_scaling`). | doing |
+| 2.3 | **GPU.** Evaluate the same stored policy twice as Snellius jobs (`training.experiments.snellius_evaluations`). | Claude | Both outcomes are compared. Result (2026-12-22): E1, E3, and E4 work on Snellius, with outcomes in W&B. The repeat was not identical (66% of the episode returns differ), but the differences are no larger than normal noise. Open: accept this (`docs/README.md`, *Open issues*). E2 has not run yet; it needs a full run. | waiting (Seppe) |
+| 2.4 | Measure from steps 2.1 to 2.3: hours per run, hours per evaluation, and how many jobs run at the same time. | Claude | *Compute* and *Dates* contain measured numbers. Six jobs ran at the same time; the maximum is not known. | done |
+| 2.5 | Implement the option for a larger policy network. | Claude | Not needed: 1.6 is no. | dropped |
 | 2.6 | Settle every item in *Open issues* in `docs/README.md`: fix it, accept and document it in the thesis, or ask Tristan (the upstream CRAX author). | Seppe, Claude | The open issues list is empty. | todo |
 | 2.7 | Apply the design text fixes (*Corrections*) after reading R.1 to R.4. | Seppe | The thesis text matches what the code does. | todo |
 | 2.8 | Run all CPU tests and tag the commit. | Claude | Only the known upstream failures remain (`docs/known_defects.md`). All later runs use this tag. | todo |
 
 ## Phase 3. Tune F2 and F3
 
-Appendix C fixes the tuning candidates and the selection rule. Estimated cost: 60 runs, about 20,900 SBU.
+Appendix C fixes the tuning candidates and the selection rule. Estimated cost: 60 runs, about 12,300 SBU.
 
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
 | 3.1 | **GPU.** Stage 1: tune learning rate and multiplier rate across 36 runs (`scripts/experiments/thesis_tuning_learner.py`), then evaluate them. | Claude | 36 evaluated runs. | todo |
-| 3.2 | If 1.6 is yes, **GPU**: test the larger policy network across 6 runs using the stage 1 settings. | Claude | The network choice is backed by numbers. | todo |
+| 3.2 | Test the larger policy network. | Claude | Not needed: 1.6 is no. | dropped |
 | 3.3 | Check that F2 and F3 respect the constraints and have stopped improving. | Seppe, Claude | One setting is chosen for each formulation. If no setting of a formulation respects the constraints, stop and discuss. | todo |
 | 3.4 | Use the spread between seeds to check whether 12 seeds can detect the minimum difference from step 1.2. | Claude | Confirmed, or the number of seeds is discussed now. | todo |
 | 3.5 | **GPU.** Stages 2 and 3: tune PLR and SCG (12 runs each), then evaluate them. | Claude | One setting is chosen for each curriculum under each formulation. Check how many cells SCG actually trains on. | todo |
@@ -110,7 +111,7 @@ Appendix C fixes the tuning candidates and the selection rule. Estimated cost: 6
 
 ## Phase 4. One seed of everything
 
-Estimated cost: about 4,600 SBU. The goal is to verify that the full pipeline works, not to see which formulation wins.
+Estimated cost: about 2,300 SBU. The goal is to verify that the full pipeline works, not to see which formulation wins.
 
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
@@ -122,7 +123,7 @@ Estimated cost: about 4,600 SBU. The goal is to verify that the full pipeline wo
 
 ## Phase 5. All seeds
 
-Estimated cost: about 51,000 SBU.
+Estimated cost: about 24,800 SBU.
 
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
@@ -148,7 +149,7 @@ Estimated cost: about 51,000 SBU.
 |---|---|---|---|---|
 | 7.1 | Check the rules of TU/e and of the supervisors on AI use, and write the AI statement. Most of the first draft was written by an AI model. **Ask early.** | Seppe | The AI statement is accepted. | todo |
 | 7.2 | Ask what else TU/e requires: forms, committee, plagiarism check, and publication. **Ask early.** | Seppe | Every requirement is added to this phase. | todo |
-| 7.3 | Send the full draft to the supervisors and address their comments. | Seppe | All supervisor comments are answered. | todo |
+| 7.3 | Send the full draft to the supervisors and address their comments. Ask Dr. Simão then whether the propositions named in `thesis/appendices/review_notes.tex` are new, and to check the SCG decisions of 1.7. | Seppe | All supervisor comments are answered. | todo |
 | 7.4 | Turn off review notes, remove every TODO, delete unused references, and build the PDF. | Claude | A clean PDF build. | todo |
 | 7.5 | Read the final PDF from start to end. | Seppe | Nothing left to correct. | todo |
 | 7.6 | Hand in the thesis. | Seppe | Thesis is handed in. | todo |
@@ -211,10 +212,20 @@ Key notes on the conclusion:
 
 ## The architecture
 
-The policy network has 4 layers of 32 units. The critics have 5 layers of 256 units. These are the benchmark's defaults, and F2 and F3 differ only in their input.
+The policy network has 4 layers of 32 units. The critics have 5 layers of 256 units. All use swish activations.
 
-- **Known weak point:** A policy this small may lack capacity to specialise per context, which could hide F2's first advantage.
-- **Proposal (step 1.6):** Test 4 layers of 128 units for F2 and F3 with 3 seeds each (6 runs). The default size is already covered by tuning. If step 1.6 is rejected, the small policy architecture remains a limitation.
+**Where they come from** (checked on 2026-12-22): they are the networks of CRAX. Appendix H of the CRAX paper (Tomilin et al., 2026, Table 9) lists the same sizes and activation, and says that they follow Brax's PPO (Freeman et al., 2021). The sizes in our code are unchanged from the CRAX commit we started from.
+
+**Decided (Seppe, 2026-12-22):** keep them. Reasons for the thesis:
+
+- They are the published networks of the benchmark, so we did not choose them to favour F2 or F3.
+- F2 and F3 get the same networks and differ only in their input.
+
+**What this reason does not cover:**
+
+- CRAX did not test other network sizes. Its sweeps cover the learning rate, entropy coefficient, discount, GAE λ, clip ε, and the safety settings. So write "the benchmark's networks", not "tuned networks".
+- CRAX trains one task at a time. A policy this small may lack capacity to specialise per context, which could hide F2's first advantage. This stays a limitation.
+- The **multiplier network** (2 layers of 64 units) is our own addition. CRAX has a single multiplier instead, so this size needs its own reason.
 
 ## Limitations
 
@@ -242,11 +253,13 @@ Items waiting to be fixed in the thesis text:
 | Where | What to fix |
 |---|---|
 | Chapter 5, drag table and surrounding text | Update stopping distances to 2.49, 1.28, 0.77, and 0.36 m. Change "nearly eightfold" to about seven. |
+| Appendix B, learner | Say that the policy and critic networks are those of CRAX, which follow Brax's PPO, and cite both. Give a separate reason for the size of the multiplier network (*The architecture*). |
+| Appendix B, learner and differences from CRAX | Observations are no longer normalized with running means and standard deviations. Every sensor is divided by a fixed limit and cut off at −1 and 1 (`docs/upstream_notes.md`, item 36). Reason: under a curriculum, running statistics give each training distribution its own input scaling, and they break when hazards first appear. Kidziński et al. (2018) can be cited. |
 | Appendix B, environment | Goal radius is 0.2 m, not 0.18. |
 | Appendix B, differences from CRAX | Add that contact with a solid hazard is read only after the last physics step. |
 | Chapter 3, SCG | The success buffer keeps the best episodes, not the recent ones. Note that the reason for d̃ > d is not in the paper. |
 | Chapter 5 and Appendix B, SCG | Clarify "adapted from d = 0": 0 is the learner's threshold in the paper, while the curriculum's threshold is 0.25 or 1. |
-| Appendices B and C, SCG | Resolve the two TODOs using the answers in `docs/scg_choices.md` once Dr. Simão has reviewed them. Remove "All other defaults": defaults differ per environment. |
+| Appendices B and C, SCG | Resolve the two TODOs using the decisions of step 1.7. Remove "All other defaults": defaults differ per environment. |
 | Appendix C and a Chapter 5 caption | The standard error range of 0.6 to 2.8 comes from older runs. New runs have rare, very expensive episodes; verify this in step 4.3. |
 | Chapter 4, survey table | Explain how the 118 studies were found and classified, or remove the percentages (the Introduction also cites them). |
 | Introduction, contributions | Add the missing contribution on how curricula affect held-out contexts (SQ3.2, SQ3.3). |
@@ -265,24 +278,28 @@ Add one hard question after reading each part in Phase R.
 
 ## Compute
 
-These are planning estimates from Appendix C, assuming 2.6 hours per run and 128 SBU per hour. Step 2.4 replaces them with measured values. First sign (2.1): a round takes 6.2 s on an A100, so 780 rounds take 1.35 hours. With tests and startup, about 1.6 to 1.7 hours per run (estimated).
+Calculated from the Snellius tests of 2026-12-22 (A100, 128 SBU per hour). They replace the planning estimates of Appendix C, which assumed 2.6 hours per run and 76,500 SBU in total.
 
-| Phase | Runs | Estimated SBU |
-|---|---|---|
-| Phase 3, tuning and its evaluation | 60 | 20,900 |
-| Phase 4, one seed and its evaluations | 8 | 4,600 |
-| Phase 5, 11 seeds and their evaluations | 88 | 51,000 |
-| **Total of the design** | **156** | **76,500** of 100,000 |
-| Larger policy (1.6), not in the total | 6 | 2,000 |
+- **One training run:** about 1.55 hours. Training is 1.30 hours at the measured 109,000 steps per second; startup and the 21 tests add the rest.
+- **Evaluations of one policy:** E1 takes 11.4 minutes, E3 47 minutes, and E4 3 minutes (measured). E2 takes about 11 minutes and a tuning evaluation about 3 minutes (estimated from the speed of E1).
+
+| Phase | Runs | GPU hours | SBU |
+|---|---|---|---|
+| Phase 3, tuning and its evaluation | 60 | 96 | 12,300 |
+| Phase 4, one seed and its evaluations | 8 | 18 | 2,300 |
+| Phase 5, 11 seeds and their evaluations | 88 | 194 | 24,800 |
+| **Total of the design** | **156** | **308** | **39,400** of 100,000 |
+
+With six jobs at a time, 308 GPU hours take at least 51 hours. Waiting in the queue, crashed runs, and the decisions between the tuning stages come on top. The calibration check of step 4.3 is not included.
 
 ## If time runs short
 
 Make cuts in this order, before phase 3 if possible. Report every cut in the thesis.
 
-1. **Drop the larger policy (1.6).**
+1. **Drop the larger policy (1.6).** Done on 2026-12-22.
 2. **Drop SCG (T5, T6, and its tuning).** Saves 36 runs and removes the least certain part of the design. RQ2 and RQ3 are then answered with PLR alone, and the Introduction must be updated.
 3. **Tune only the multiplier rate.** Saves 18 runs.
-4. **Drop E3 for policies trained under a curriculum (T3, T5).** Saves about 7,800 SBU. No subquestion uses it; only secondary tables of Appendix C are lost.
+4. **Drop E3 for policies trained under a curriculum (T3, T5).** Saves about 2,400 SBU. No subquestion uses it; only secondary tables of Appendix C are lost.
 5. **Use fewer seeds, never under 6.** This weakens every conclusion.
 
 Rules for cutting scope:
