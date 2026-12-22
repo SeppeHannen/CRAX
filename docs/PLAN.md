@@ -16,13 +16,13 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 
 Last updated: 2026-12-22.
 
-- **Next for Seppe:** 1.1 to 1.5 and 1.7; accept or not the repeat of 2.3; start 0.3.
-- **Next for Claude:** 1.8 (the advice table in `study/`), then 2.6 with Seppe. 2.2 is done: the fixed sensor limits are accepted (`docs/experiments/2026-12-22_sensor_scaling.md`). **Phase 3 waits for** phase 1, 0.3, and an empty list of open issues (2.6).
+- **Next for Seppe:** check the new paragraph on advice in Chapter 5 (1.1); 1.3 to 1.5, and 1.7; accept or not the repeat of 2.3; start 0.3.
+- **Next for Claude:** 2.6 with Seppe (start with the four quick questions named there). 1.8 is done. 2.2 is done: the fixed sensor limits are accepted (`docs/experiments/2026-12-22_sensor_scaling.md`). **Phase 3 waits for** phase 1, 0.3, and an empty list of open issues (2.6).
 
 | Phase | What it gives the thesis | Status |
 |---|---|---|
 | 0. Safe start | Work is backed up, and the time left is known | doing |
-| 1. Decide what the thesis will conclude | Experiments that can answer the question, whatever the outcome | todo |
+| 1. Decide what the thesis will conclude | Experiments that can answer the question, whatever the outcome | doing |
 | 2. Test everything | Code and settings that need no further changes | doing |
 | 3. Tune F2 and F3 | A fair comparison | todo |
 | 4. One seed of everything | Proof that the full chain works, from training to tables | todo |
@@ -71,15 +71,15 @@ The conclusion is **advice on when to use F2 and when to use F3** for each situa
 
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
-| 1.1 | Accept the rule that turns numbers into advice (*The conclusion*). | Seppe | The rule is in Chapter 5. | todo |
-| 1.2 | Choose the smallest difference that still matters (for example, 1 goal and 1 cost per episode). Without these thresholds, "no clear difference" cannot be separated from "too few seeds". | Seppe | Both numbers are in Chapter 5. | todo |
+| 1.1 | Accept the rule that turns numbers into advice (*The conclusion*). | Seppe | The rule is in Chapter 5. The rule is decided (2026-12-22). Claude drafted the paragraph at the end of the section on measures; Seppe still has to check it. | waiting (Seppe) |
+| 1.2 | Choose the smallest difference that still matters. | Seppe | Not needed (Seppe, 2026-12-22): a difference counts when its 95% interval excludes zero. Two consequences for the text: "no clear difference" does not show that F2 and F3 are equal, and a small difference can count, so the text must state its size. | dropped |
 | 1.3 | Decide the rule for a violated context. The current rule can miss a context whose mean cost is high due to rare expensive episodes (`docs/README.md`, *Open issues*). Proposed: keep the rule, and also report the share of episodes above 25. | Seppe | The choice is in Chapter 5. | todo |
 | 1.4 | Decide whether to report the multiplier variation a second time, over only the contexts that a training round sampled. The multiplier network also moves at contexts it did not sample, so the planned number includes that. SQ2.4 depends on this choice. | Seppe | The choice is in Chapter 5. | todo |
 | 1.5 | Decide whether to score only the final checkpoint or the last five checkpoints. Using five makes results depend less on when training stops. Estimated cost: about 600 SBU more (at the speed measured in 2.4), with 64 episodes per context for each of the five instead of 256 for the final one. | Seppe | The choice is in Chapter 5 and Appendix C. | todo |
 | 1.6 | Decide whether to test a larger policy network (*The architecture*). | Seppe | Decided on 2026-12-22: no. The thesis keeps the networks of CRAX. | done |
 | 1.7 | Decide the 7 questions in `docs/scg_choices.md`, and whether SCG stays in the design. Dr. Simão is on holiday, so Seppe decides them (decided 2026-12-22). | Seppe | The decisions are recorded in `docs/scg_choices.md`. | todo |
-| 1.8 | Build the advice table in `study/` using the mock data. | Claude | The last table of the thesis exists before the first run starts. | todo |
-| 1.9 | Draft the conclusion three times in advance: (a) F2 is better, (b) no difference that matters, and (c) F3 is better. | Seppe, Claude | The planned data can support all three versions. | todo |
+| 1.8 | Build the advice table in `study/` using the mock data. | Claude | The last table of the thesis exists before the first run starts. Result (2026-12-22): built in two parts, because one table does not fit on a page: `thesis/tables/planned/advice_training_contexts.tex` and `advice_held_out_contexts.tex`. The rule is in `study/advice.py` only. No chapter includes the tables yet; that is part of 6.2. | done |
+| 1.9 | Draft the conclusion three times in advance: (a) F2 is better, (b) no clear difference, and (c) F3 is better. | Seppe, Claude | The planned data can support all three versions. | todo |
 
 ## Phase 2. Test everything
 
@@ -92,7 +92,7 @@ Training with F2 and F3 has run on a GPU (2.1). PLR, SCG, and the evaluations ha
 | 2.3 | **GPU.** Evaluate the same stored policy twice as Snellius jobs (`training.experiments.snellius_evaluations`). | Claude | Both outcomes are compared. Result (2026-12-22): E1, E3, and E4 work on Snellius, with outcomes in W&B. The repeat was not identical (66% of the episode returns differ), but the differences are no larger than normal noise. Open: accept this (`docs/README.md`, *Open issues*). E2 has not run yet; it needs a full run. | waiting (Seppe) |
 | 2.4 | Measure from steps 2.1 to 2.3: hours per run, hours per evaluation, and how many jobs run at the same time. | Claude | *Compute* and *Dates* contain measured numbers. Six jobs ran at the same time; the maximum is not known. | done |
 | 2.5 | Implement the option for a larger policy network. | Claude | Not needed: 1.6 is no. | dropped |
-| 2.6 | Settle every item in *Open issues* in `docs/README.md`: fix it, accept and document it in the thesis, or ask Tristan (the upstream CRAX author). | Seppe, Claude | The open issues list is empty. | todo |
+| 2.6 | Settle every item in *Open issues* in `docs/README.md`: fix it, accept and document it in the thesis, or ask Tristan (the upstream CRAX author). Four need only a yes or no from Seppe: overlapping hazards, dropped `episodic/*` metrics, the repeat that is not identical (2.3), and ignored `--env_kwargs`. The others wait for 1.3, 1.4, 1.7, or a text fix (*Corrections*), or need no decision. | Seppe, Claude | The open issues list is empty. | todo |
 | 2.7 | Apply the design text fixes (*Corrections*) after reading R.1 to R.4. | Seppe | The thesis text matches what the code does. | todo |
 | 2.8 | Run all CPU tests and tag the commit. | Claude | Only the known upstream failures remain (`docs/known_defects.md`). All later runs use this tag. | todo |
 
@@ -105,7 +105,7 @@ Appendix C fixes the tuning candidates and the selection rule. Estimated cost: 6
 | 3.1 | **GPU.** Stage 1: tune learning rate and multiplier rate across 36 runs (`scripts/experiments/thesis_tuning_learner.py`), then evaluate them. | Claude | 36 evaluated runs. | todo |
 | 3.2 | Test the larger policy network. | Claude | Not needed: 1.6 is no. | dropped |
 | 3.3 | Check that F2 and F3 respect the constraints and have stopped improving. | Seppe, Claude | One setting is chosen for each formulation. If no setting of a formulation respects the constraints, stop and discuss. | todo |
-| 3.4 | Use the spread between seeds to check whether 12 seeds can detect the minimum difference from step 1.2. | Claude | Confirmed, or the number of seeds is discussed now. | todo |
+| 3.4 | Use the spread between seeds to estimate how large a difference 12 seeds can detect. | Claude | The size is known, and Seppe has accepted it or the number of seeds is discussed now. | todo |
 | 3.5 | **GPU.** Stages 2 and 3: tune PLR and SCG (12 runs each), then evaluate them. | Claude | One setting is chosen for each curriculum under each formulation. Check how many cells SCG actually trains on. | todo |
 | 3.6 | Record the chosen settings and all tested candidates in Appendices B and C. | Claude, Seppe checks | The settings are frozen. | todo |
 
@@ -185,13 +185,20 @@ The sections below provide background for the steps above.
 | Wants to train with a curriculum | T3 − T4 (PLR), T5 − T6 (SCG) | SQ2.3 |
 | Will encounter contexts outside the training contexts | F2 − F3 for each of the five kinds of held-out contexts, for each training distribution | SQ3.1 |
 | Has only an estimate of the context | F2 with a wrong context input − F3 (shows the error size up to which F2 stays better) | SQ1.3 |
-| Expects dynamics to change during an episode | Change of F2 − change of F3 | RQ4 |
+| Expects dynamics to change during an episode | F2 − F3 at a constant drag and under each random walk of the drag | RQ4 |
 
 **Proposed decision rule (step 1.1)**, using the same priority order as tuning:
 
 1. If only one formulation respects the constraints, use that one.
 2. If both respect the constraints, use the one with the higher return.
 3. If neither respects the constraints, name the one with the lower excess violation and state that neither is safe.
+
+A difference in return or excess violation counts when its 95% interval excludes zero, as in Appendix C. Otherwise the advice is *no clear difference*.
+
+**Decided for step 1.1 (Seppe, 2026-12-22):**
+
+- **Respecting the constraints is judged by the 95% interval**, not by whether the estimate lies just above or below the reference. This is the rule that Chapter 5 already has: a formulation fails only if the whole interval of its constraint satisfaction rate lies below the reference value.
+- **RQ4 keeps reporting how much F2 and F3 change**, and the difference between the two changes. The advice table shows F2 − F3 at a constant drag and at each size of the random walk, so a reader who knows how much their dynamics change can see which formulation to prefer.
 
 **The six advantages in the Introduction**, and how each is tested:
 
@@ -265,7 +272,6 @@ Items waiting to be fixed in the thesis text:
 | Introduction, contributions | Add the missing contribution on how curricula affect held-out contexts (SQ3.2, SQ3.3). |
 | Introduction, changing dynamics | The text says F2 receives the correct context; in RQ4, F2 keeps the starting drag throughout the episode. |
 | Chapter 2 or 3 | Read R. Toonen's TU/e thesis (2024) on curricula in constrained RL (supervised by Dr. Simão), and cite it if relevant. |
-| `thesis/thesis.pdf` | Rebuild it. The current PDF was built before the mock tables were regenerated with 10,000 resamples. |
 | `thesis/appendices/review_notes.tex` | Update N1, N2, and "What the code needs". They are out of date because the code now implements these items. The same holds for open points 3 and 4 of `thesis/notes/DESIGN.md`. |
 
 ## Questions for the defence

@@ -118,7 +118,7 @@ JAX_PLATFORMS=cpu MUJOCO_GL=egl .venv/bin/python -m pytest tests/ -q -p no:cache
 | Path | Purpose |
 |---|---|
 | `thesis/` | Thesis source: research questions, design, vocabulary, mock tables, and figures |
-| `study/` | Chapter 5 analysis as code: context space, the four measures, statistics across runs, and every table and figure (NumPy and Matplotlib only) |
+| `study/` | Chapter 5 analysis as code: context space, the four measures, statistics across runs, and every table and figure (NumPy and Matplotlib only). `study/advice.py` holds the rule that turns F2 − F3 into advice |
 | `docs/PLAN.md` | Step-by-step plan to finish the thesis, with statuses and purpose of each phase |
 | `docs/README.md` | This file |
 | `docs/known_defects.md` | Bugs in code or recorded data that readers of results must know (kept current) |
@@ -179,7 +179,7 @@ Before editing any of these components, check `docs/archive/README.md` for archi
 | 6 | **PLR with cells as levels** [5]. Uses the 178 training cells as levels with a constant replay probability. | Built, commit `ed5337c`: `training/contexts/distributions/prioritized_level_replay.py`; cells in `training/contexts/cells.py`. | |
 | 7 | **SCG** [5]. Implemented from the paper and its public code with the four adaptations of Section 5.3.1. Every assumption and deviation from the reference code is logged for Dr. Simão. | Built, commit `ed5337c`: `training/contexts/distributions/safe_curriculum.py`; choices in `scg_choices.md`. One update takes about 0.35 s (5 minutes per run). | Dr. Simão's answers may change it |
 | 8 | **Evaluation of stored policies** [6, 8]. Runs E1 to E4 (true input, checkpoints, wrong input, changing drag) on identical layouts across all policies. Stores per case: episodes, mean and standard deviation of return and cost, plus per-episode return and cost from which means and standard deviations are computed. | Built, commit `0059569`: `training/stored_policies/`. Checked on CPU against the in-run evaluator for the final torque F2 policy: stored evaluation gives return 28.4 ± 0.4 and cost 12.1 ± 2.0 on training contexts, matching the run's recorded 28.6 and 12.0. | |
-| 9 | **From evaluation data to results.** Loader that populates `Study` from evaluations and training logs (refusing any unevaluated context); calibration check; W&B report. | Built, commit `5e2a098`: `training/results/`. Writes planned figures and tables, secondary tables of Appendix C (`study/tables/secondary.py`), and `conclusions.txt` (whether each configuration respects constraints under the calibrated reference value). The W&B report is not built; the thesis does not need it. | |
+| 9 | **From evaluation data to results.** Loader that populates `Study` from evaluations and training logs (refusing any unevaluated context); calibration check; W&B report. | Built, commit `5e2a098`: `training/results/`. Writes planned figures and tables, the two advice tables (`study/tables/advice.py`), secondary tables of Appendix C (`study/tables/secondary.py`), and `conclusions.txt` (whether each configuration respects constraints under the calibrated reference value). The W&B report is not built; the thesis does not need it. | |
 | 10 | **Experiment definitions.** Three tuning stages, then T1 to T8 with 12 seeds on Snellius, plus dashboard colours for the eight configurations. | Built, commit `7d09112`: `training/experiments/thesis.py`; `training/results/tuning.py` selects settings. Only stage 1 has a definition file; later stages depend on settings chosen earlier. | |
 
 ### Decisions by Seppe (2026-12-21)

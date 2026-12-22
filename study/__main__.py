@@ -9,6 +9,7 @@ import pathlib
 
 import matplotlib
 
+from study.advice import NOMINAL_REFERENCES
 from study.report import write_report
 from study.synthetic import synthetic_study
 
@@ -21,7 +22,7 @@ def main() -> None:
     parser.add_argument("table_folder", type=pathlib.Path, help="the folder that receives one .tex file per table")
     arguments = parser.parse_args()
     matplotlib.use("Agg")
-    write_report(synthetic_study(), arguments.figure_folder, arguments.table_folder, mock_up=True)
+    write_report(synthetic_study(), NOMINAL_REFERENCES, arguments.figure_folder, arguments.table_folder, mock_up=True)
 
 
 if __name__ == "__main__":

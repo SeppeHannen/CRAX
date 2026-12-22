@@ -10,11 +10,13 @@ from typing import Callable, List
 import numpy as np
 import pytest
 
+from study.advice import NOMINAL_REFERENCES
 from study.changing_drag import CHANGING_DRAG_CONTEXTS, RANDOM_WALK_SIZES
 from study.configurations import CONFIGURATIONS_ON_TRAINING_CONTEXTS, TRAINING_CONFIGURATIONS, Formulation, TrainingConfiguration, TrainingDistribution, configuration_of
 from study.context_space import EVALUATION_DRAG, EVALUATION_HAZARD_COUNT, TRAINING_CONTEXTS
 from study.synthetic import synthetic_study
 from study.tables import TABLES
+from study.tables.advice import ADVICE_TABLES
 from study.tables.secondary import SECONDARY_TABLES
 from study.wrong_inputs import WRONG_INPUTS
 from training.contexts.training_log import TrainingLog
@@ -98,6 +100,8 @@ def test_every_table_can_be_written_from_the_runs(runs: List[TrainedRun]) -> Non
     study = collect_study(runs)
     for name, write in {**TABLES, **SECONDARY_TABLES}.items():
         assert "tabular" in write(study), name
+    for name, write_advice in ADVICE_TABLES.items():
+        assert "tabular" in write_advice(study, NOMINAL_REFERENCES), name
 
 
 def test_the_conclusions_use_the_calibrated_reference() -> None:

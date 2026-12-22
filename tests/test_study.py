@@ -11,6 +11,7 @@ import matplotlib
 import numpy as np
 import pytest
 
+from study.advice import NOMINAL_REFERENCES
 from study.changing_drag import RANDOM_WALK_SIZES, CHANGING_DRAG_CONTEXTS
 from study.configurations import (CONFIGURATIONS_ON_TRAINING_CONTEXTS, TRAINING_CONFIGURATIONS, Formulation, TrainingConfiguration, TrainingDistribution,
                                   configuration_of, reference_policy)
@@ -22,6 +23,7 @@ from study.report import write_report
 from study.statistics import estimate, estimate_of_difference, interquartile_mean, respects_constraints
 from study.synthetic import synthetic_study
 from study.tables import TABLES
+from study.tables.advice import ADVICE_TABLES
 from study.tables.secondary import SECONDARY_TABLES
 from study.wrong_inputs import WRONG_INPUTS, interior_contexts
 
@@ -173,7 +175,7 @@ def test_the_synthetic_study_has_the_final_policies_of_all_eight_configurations(
 
 
 def test_the_thesis_has_one_planned_table_per_table_of_the_study() -> None:
-    assert {path.stem for path in PLANNED_TABLES.glob("*.tex")} == set(TABLES)
+    assert {path.stem for path in PLANNED_TABLES.glob("*.tex")} == {*TABLES, *ADVICE_TABLES}
 
 
 @pytest.mark.parametrize("name", list(TABLES))
@@ -183,7 +185,7 @@ def test_a_table_of_the_synthetic_study_equals_the_planned_table_of_the_thesis(s
 
 
 def test_the_report_writes_every_figure_and_every_table(study: Study, tmp_path: pathlib.Path) -> None:
-    write_report(study, tmp_path / "figures", tmp_path / "tables", mock_up=True)
+    write_report(study, NOMINAL_REFERENCES, tmp_path / "figures", tmp_path / "tables", mock_up=True)
     assert {path.name for path in (tmp_path / "figures").iterdir()} == {f"{name}.pdf" for name in FIGURES}
-    assert {path.name for path in (tmp_path / "tables").iterdir()} == {f"{name}.tex" for name in TABLES}
-    assert len(FIGURES) == 15 and len(TABLES) == 14
+    assert {path.name for path in (tmp_path / "tables").iterdir()} == {f"{name}.tex" for name in (*TABLES, *ADVICE_TABLES)}
+    assert len(FIGURES) == 15 and len(TABLES) == 14 and len(ADVICE_TABLES) == 2

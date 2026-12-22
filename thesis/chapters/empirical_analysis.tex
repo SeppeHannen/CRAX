@@ -246,6 +246,8 @@ Every configuration runs across 12 independent seeds. Each measure is computed p
 
 A configuration \textbf{respects the constraints} on $\mathcal{G}$ if its 95\% across-run bootstrap interval for $\operatorname{SR}$ does not lie entirely below the reference value. Full decision rules (excluding zero for differences, and excluding one for ratios) appear in Appendix~\ref{appendix:protocol}. Because 12-run bootstrap intervals may under-cover \citep{agarwal2021}, every decision is reported alongside its interval.
 
+For each situation that a reader can face, the measures lead to \textbf{advice} on which formulation to use. If only one formulation respects the constraints, the advice is to use that one. If both do, the advice is to use the one with the higher mean return. If neither does, neither is safe, and the advice only names the one with the lower excess violation. A difference in mean return or excess violation counts if its 95\% interval excludes zero. Otherwise there is no clear difference, which does not show that the two formulations are equal. Chapter~\ref{chapter:conclusions} gives the advice for each situation.
+
 \section{RQ1: Training contexts and context estimation error}\label{section:rq1}
 
 \emph{Across training contexts under uniform sampling, how do \Ftwo{} and \Fthree{} compare in return and per-context constraint satisfaction, and how sensitive is \Ftwo{} when its context input is fixed or perturbed separately along the drag and hazard-count dimensions ($\hat{x} \neq x$)?}

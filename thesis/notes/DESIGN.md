@@ -102,6 +102,9 @@ All evaluate stored policies with sampled actions, on the same layouts for all p
 - **Excess violation** = (cost - d) of the violated contexts, averaged over all contexts of the set.
 - **Respects the constraints** (on a set of contexts): the 95% interval of the constraint satisfaction rate does not
   lie entirely below 95%.
+- **Advice** (F2 or F3, for each situation of a reader): if only one formulation respects the constraints, that one; if
+  both do, the one with the higher mean return; if neither does, neither is safe and the one with the lower excess
+  violation is named. A difference counts if its 95% interval excludes zero; otherwise there is no clear difference.
 - Calibration check of the rule: Appendix C.4. It needs the cost of every episode.
 - **Multiplier variation** S(λ): mean absolute change of the multiplier per round after round 156, averaged over the
   178 training contexts.
@@ -160,6 +163,8 @@ only the data change.
 
 Tables (`tables/planned/<name>.tex`, label `tab:<name with hyphens>`): `sq1_1`, `sq1_2`, `sq1_3`, `sq2_1`, `sq2_2`,
 `sq2_3`, `sq2_4`, `sq3_1_uniform`, `sq3_1_plr`, `sq3_1_scg`, `sq3_1_reference`, `sq3_2`, `sq3_3`, `rq4`.
+For the Conclusions, not included in a chapter yet: `advice_training_contexts`, `advice_held_out_contexts`. Their rule is
+in Section 5 above.
 
 Figures (`figures/planned/<name>.pdf`): `context_space`, `rq1_measures`, `rq1_training_contexts`,
 `rq1_scatter_formulations`, `rq1_fixed_input_maps`, `rq1_scatter_fixed_inputs`, `rq1_context_input`,

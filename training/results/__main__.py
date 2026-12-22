@@ -9,10 +9,12 @@ Appendix C and ``conclusions.txt`` go to the table folder too.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import pathlib
 
 import matplotlib
 
+from study.advice import SatisfactionReferences
 from study.report import write_report
 from study.tables.secondary import SECONDARY_TABLES
 from training.config import WANDB_ENTITY, WANDB_PROJECT
@@ -37,11 +39,12 @@ def main() -> None:
     matplotlib.use("Agg")
     runs = fetch_trained_runs(arguments.entity, arguments.project, arguments.group, RESULT_EVALUATIONS, CACHE)
     study = collect_study(runs)
-    write_report(study, arguments.figure_folder, arguments.table_folder, mock_up=False)
+    checks = {name: calibration_check([outcomes for run in runs for outcomes in run.of_evaluation(name)]) for name in RESULT_EVALUATIONS}
+    references = SatisfactionReferences(**{field.name: checks[field.name].satisfaction_reference for field in dataclasses.fields(SatisfactionReferences)})
+    write_report(study, references, arguments.figure_folder, arguments.table_folder, mock_up=False)
     for name, write in SECONDARY_TABLES.items():
         (arguments.table_folder / f"{name}.tex").write_text(write(study))
-    checks = {name: calibration_check([outcomes for run in runs for outcomes in run.of_evaluation(name)]) for name in RESULT_EVALUATIONS}
-    lines = [constraint_conclusions(study, checks["true_input"].satisfaction_reference), ""]
+    lines = [constraint_conclusions(study, references.true_input), ""]
     for name, check in checks.items():
         lines.append(f"calibration of {name} (n = {check.episodes}): flags {check.flag_rate:.1%} of {check.cases} cases, "
               f"{check.active_flag_rate:.1%} of the {check.active_cases} with a cost near the threshold; reference {check.satisfaction_reference:.1f}%")
