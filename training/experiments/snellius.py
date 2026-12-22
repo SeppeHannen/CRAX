@@ -1,7 +1,9 @@
 """Submit an experiment to Snellius: one SLURM job per arm and seed, all at once.
 
     .venv/bin/python -m training.experiments.snellius scripts/experiments/<name>.py \\
-        --partition gpu_a100 --time 04:00:00 [--dry-run]
+        --account <account> --partition gpu_a100 --time 04:00:00 [--dry-run]
+
+``training.experiments.snellius_evaluations`` submits the evaluations of the trained policies.
 
 A job runs a commit, never a working tree: the submitter takes the commit this
 checkout is at, requires it to be pushed and the tree to be clean, checks the
@@ -22,9 +24,9 @@ import dataclasses
 import pathlib
 import shlex
 import subprocess
-from typing import Sequence, Tuple
+from typing import Mapping, Sequence
 
-from training.experiments.definition import Experiment, Job, load_experiment, prepare_group
+from training.experiments.definition import Experiment, load_experiment, prepare_group
 
 SHORT_COMMIT_LENGTH = 12
 
@@ -67,10 +69,21 @@ class Cluster:
 
 @dataclasses.dataclass(frozen=True)
 class Resources:
-    """What each job asks SLURM for: one GPU on ``partition`` for ``time`` (``HH:MM:SS``)."""
+    """What each job asks SLURM for: one GPU on ``partition`` for ``time`` (``HH:MM:SS``), paid by ``account``."""
 
+    account: str
     partition: str
     time: str
+
+    @staticmethod
+    def add_flags(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("--account", required=True, help="the SLURM account whose budget pays, as accinfo shows it")
+        parser.add_argument("--partition", required=True, help="SLURM partition, e.g. gpu_a100 or gpu_h100")
+        parser.add_argument("--time", required=True, help="wall-time limit per job, HH:MM:SS")
+
+    @classmethod
+    def from_arguments(cls, arguments: argparse.Namespace) -> "Resources":
+        return cls(account=arguments.account, partition=arguments.partition, time=arguments.time)
 
 
 def pushed_commit(repository: pathlib.Path) -> str:
@@ -86,17 +99,18 @@ def pushed_commit(repository: pathlib.Path) -> str:
     return commit
 
 
-def job_script(cluster: Cluster, resources: Resources, experiment: Experiment, job: Job, commit: str) -> str:
-    """The sbatch script for one job, complete."""
+def job_script(cluster: Cluster, resources: Resources, commit: str, *, group: str, label: str, module: str, argv: Sequence[str]) -> str:
+    """The sbatch script for one job, complete: it runs ``python -m module argv`` in the checkout of ``commit``."""
     checkout = cluster.checkout(commit)
-    command = shlex.join([cluster.python, "-m", "training.train_env", *job.argv])
+    command = shlex.join([cluster.python, "-m", module, *argv])
     return "\n".join([
         "#!/usr/bin/env bash",
-        f"#SBATCH --job-name={experiment.group}__{job.label}",
+        f"#SBATCH --job-name={group}__{label}",
+        f"#SBATCH --account={resources.account}",
         f"#SBATCH --partition={resources.partition}",
         "#SBATCH --gpus=1",
         f"#SBATCH --time={resources.time}",
-        f"#SBATCH --output={cluster.log_directory(experiment.group)}/{job.label}_%j.out",
+        f"#SBATCH --output={cluster.log_directory(group)}/{label}_%j.out",
         "set -euo pipefail",
         f'echo "job $SLURM_JOB_ID on $(hostname), commit {commit}, $(nvidia-smi --query-gpu=name --format=csv,noheader)"',
         f"cd {shlex.quote(checkout)}",
@@ -115,40 +129,37 @@ def ensure_checkout(cluster: Cluster, commit: str) -> None:
     )
 
 
-def submit(cluster: Cluster, script: str) -> str:
-    """Submit a job script through stdin; returns the job id."""
-    output = cluster.run("sbatch --parsable", input=script)
-    return output.strip().splitlines()[-1]
+def submit(cluster: Cluster, commit: str, group: str, scripts: Mapping[str, str]) -> Mapping[str, str]:
+    """Submit the job scripts of a group, given by label, through stdin; returns the job ids by label."""
+    ensure_checkout(cluster, commit)
+    cluster.run(f"mkdir -p {shlex.quote(cluster.log_directory(group))}")
+    job_ids = {}
+    for label, script in scripts.items():
+        job_ids[label] = cluster.run("sbatch --parsable", input=script).strip().splitlines()[-1]
+        print(f"submitted {label} as job {job_ids[label]}")
+    return job_ids
 
 
 def submit_experiment(
     cluster: Cluster, resources: Resources, experiment: Experiment, commit: str, *, dry_run: bool, only: Sequence[str] = ()
-) -> Sequence[Tuple[Job, str]]:
-    """Prepare the group, the checkout and the log directory, then submit every job — or, with
-    ``only``, just the jobs with those labels (an experiment that gained an arm after its first
-    submission). Returns (job, job id) pairs."""
-    jobs = experiment.jobs_labelled(only)
-    scripts = [job_script(cluster, resources, experiment, job, commit) for job in jobs]
+) -> None:
+    """Prepare the group, then submit every job — or, with ``only``, just the jobs with those labels
+    (an experiment that gained an arm after its first submission)."""
+    scripts = {
+        job.label: job_script(cluster, resources, commit, group=experiment.group, label=job.label, module="training.train_env", argv=job.argv)
+        for job in experiment.jobs_labelled(only)
+    }
     if dry_run:
-        for script in scripts:
-            print(script)
-        return []
+        print("\n".join(scripts.values()))
+        return
     prepare_group(experiment)
-    ensure_checkout(cluster, commit)
-    cluster.run(f"mkdir -p {shlex.quote(cluster.log_directory(experiment.group))}")
-    submitted = []
-    for job, script in zip(jobs, scripts):
-        job_id = submit(cluster, script)
-        print(f"submitted {job.label} as job {job_id}")
-        submitted.append((job, job_id))
-    return submitted
+    submit(cluster, commit, experiment.group, scripts)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("definition", type=pathlib.Path, help="Python file exporting EXPERIMENT")
-    parser.add_argument("--partition", required=True, help="SLURM partition, e.g. gpu_a100 or gpu_h100")
-    parser.add_argument("--time", required=True, help="wall-time limit per job, HH:MM:SS")
+    Resources.add_flags(parser)
     parser.add_argument("--host", default="snellius", help="ssh host alias of the cluster")
     parser.add_argument("--dry-run", action="store_true", help="print the job scripts; submit nothing, create nothing")
     parser.add_argument("--only", nargs="+", default=(), metavar="LABEL",
@@ -159,7 +170,7 @@ def main() -> None:
     experiment = load_experiment(arguments.definition)
     commit = pushed_commit(repository)
     cluster = Cluster.connect(arguments.host)
-    resources = Resources(partition=arguments.partition, time=arguments.time)
+    resources = Resources.from_arguments(arguments)
     print(f"{experiment.group}: {len(experiment.jobs())} jobs at commit {commit} on {cluster.host} ({resources.partition}, {resources.time})")
     submit_experiment(cluster, resources, experiment, commit, dry_run=arguments.dry_run, only=tuple(arguments.only))
 

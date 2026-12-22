@@ -29,6 +29,7 @@ class Arm:
 
     label: str  # file- and job-name safe; names the arm in logs and job names
     flags: Tuple[str, ...]
+    seed_offset: int = 0  # added to the experiment's seeds, so that arms can have runs that share no randomness
 
     def __post_init__(self) -> None:
         if not LABEL_PATTERN.match(self.label):
@@ -46,7 +47,8 @@ class Job:
 
 @dataclasses.dataclass(frozen=True)
 class Experiment:
-    """A W&B group of arms that share ``common`` and differ in their own flags, each run once per seed."""
+    """A W&B group of arms that share ``common`` and differ in their own flags, each run once per seed
+    (counted from the arm's own ``seed_offset``)."""
 
     group: str
     common: Tuple[str, ...]
@@ -74,8 +76,8 @@ class Experiment:
         jobs = []
         for seed in self.seeds:
             for arm in self.arms:
-                argv = (*self.common, *arm.flags, "--wandb_group", self.group, "--seeds", str(seed))
-                label = arm.label if len(self.seeds) == 1 else f"{arm.label}_seed{seed}"
+                argv = (*self.common, *arm.flags, "--wandb_group", self.group, "--seeds", str(arm.seed_offset + seed))
+                label = arm.label if len(self.seeds) == 1 else f"{arm.label}_seed{arm.seed_offset + seed}"
                 jobs.append(Job(label=label, argv=argv, arguments=parser.parse_args(list(argv))))
         return tuple(jobs)
 
@@ -116,12 +118,14 @@ def run_facts(arguments: argparse.Namespace) -> RunFacts:
     setup = contexts.context_training_setup(
         arguments.env_name,
         arguments.context_distribution,
-        arguments.deployment_distribution,
         contexts.Learner.from_flags(arguments),
+        curriculum_settings=contexts.CurriculumSettings.from_flags(arguments),
         protocol_name=arguments.evaluation_protocol,
         reference=arguments.reference,
         environment_overrides=dict(arguments.env_kwargs or {}),
+        arm_variant=arguments.arm_variant,
         num_timesteps=int(arguments.num_timesteps),
+        num_evals=arguments.num_evals,
         num_envs=arguments.num_envs,
         batch_size=arguments.batch_size,
         unroll_length=arguments.unroll_length,
