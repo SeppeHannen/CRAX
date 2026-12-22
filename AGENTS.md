@@ -8,8 +8,9 @@ context-conditioned policy (F2) with a context-blind policy (F3), both under a
 per-context constraint, under three training distributions (Uniform, PLR,
 SCG), on training contexts and on held-out contexts.
 
-**The code does not implement the thesis design yet.** It was written for
-earlier designs, and no experiment of the thesis design has run.
+**No experiment of the thesis design has run yet.** The code for it is built, but
+part of it still waits for Seppe's review. `docs/PLAN.md` says what has to happen
+until the defence, in which order, and how far we are.
 
 ## Before doing anything
 
@@ -22,8 +23,11 @@ earlier designs, and no experiment of the thesis design has run.
    certain. Where a document, a comment or the code disagrees with those two
    chapters, they are right. Report the disagreement; do not silently adapt
    one to the other.
-2. **Read `docs/README.md`.** It is the task board: what is being worked on,
-   how to run, where things are.
+2. **Read `docs/PLAN.md`, then `docs/README.md`.** The plan is the one list of
+   what still has to happen to finish the thesis. The README says how to run the
+   code, where things are, and which issues are open. Say at the start which step
+   of the plan the work belongs to. If it belongs to none, say so before starting:
+   it does not bring the thesis closer, or the plan misses a step.
 3. **`docs/archive/` never says what to do.** Every document there was written
    for an earlier design. Read it only to learn what was already tried,
    measured or found broken, and go in through its index,
@@ -35,8 +39,10 @@ earlier designs, and no experiment of the thesis design has run.
    case that can happen? Dead state, a defensive check on our own data, an
    assumption living in a comment instead of a `raise` — these are found by
    reading, not by tests. Then run the CPU tests.
-5. At the end of a piece of work, update the task board (status, new docs,
-   commit hash) so the next session is not in the dark.
+5. At the end of a piece of work, update `docs/PLAN.md` (the status of the step,
+   *Now*) and `docs/README.md` (new docs, open
+   issues, commit hash). Then tell Seppe in one or two plain sentences what the
+   work changed for finishing the thesis, and what comes next.
 
 ## Standing rules
 

@@ -132,3 +132,6 @@ sysinfo.txt
 UnitySDK.log
 /tests/videos/
 docs/archive/experiments/.preview_*.html
+
+# a local copy of the thesis folder
+/thesis.zip
