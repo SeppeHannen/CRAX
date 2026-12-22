@@ -22,7 +22,8 @@ from study.report import write_report
 from study.statistics import estimate, estimate_of_difference, interquartile_mean, ranks, respects_constraints, spearman_correlation
 from study.synthetic import synthetic_study
 from study.tables import TABLES
-from study.wrong_inputs import WRONG_INPUTS
+from study.tables.secondary import SECONDARY_TABLES
+from study.wrong_inputs import WRONG_INPUTS, interior_contexts
 
 matplotlib.use("Agg")
 
@@ -143,8 +144,19 @@ def test_spearman_correlation_of_a_constant_is_not_a_number() -> None:
 
 
 def test_a_configuration_respects_the_constraints_unless_its_interval_lies_below_95_percent() -> None:
-    assert respects_constraints(np.full(12, 96.0))
-    assert not respects_constraints(np.full(12, 90.0))
+    assert respects_constraints(np.full(12, 96.0), 95.0)
+    assert not respects_constraints(np.full(12, 90.0), 95.0)
+    assert respects_constraints(np.full(12, 90.0), 89.0)  # the calibration check can lower the reference
+
+
+def test_the_interior_contexts_have_the_sizes_that_appendix_c_states() -> None:
+    assert interior_contexts("drag").sum() == 78 and interior_contexts("count").sum() == 98
+
+
+def test_the_secondary_tables_can_be_written(study: Study) -> None:
+    for name, write in SECONDARY_TABLES.items():
+        assert "tabular" in write(study), name
+    assert "78 contexts" in SECONDARY_TABLES["sq1_2_interior"](study) and "98 contexts" in SECONDARY_TABLES["sq1_3_interior"](study)
 
 
 # ---------------------------------------------------------------------------------------------------------------

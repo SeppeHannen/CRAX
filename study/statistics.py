@@ -88,9 +88,7 @@ def estimate_of_spearman_correlation(first: np.ndarray, second: np.ndarray) -> E
     return _percentile_interval(spearman_correlation(first, second), resampled)
 
 
-SATISFACTION_REFERENCE = 95.0  # %: the reference value of the constraint satisfaction rate
-
-
-def respects_constraints(satisfaction: np.ndarray) -> bool:
-    """True unless the 95% interval of the constraint satisfaction rate [run] lies entirely below 95%."""
-    return estimate(satisfaction).high >= SATISFACTION_REFERENCE
+def respects_constraints(satisfaction: np.ndarray, reference: float) -> bool:
+    """True unless the 95% interval of the constraint satisfaction rate [run] lies entirely below ``reference``, in %:
+    95, or its replacement from the calibration check (Appendix C)."""
+    return estimate(satisfaction).high >= reference

@@ -5,7 +5,7 @@ import dataclasses
 
 import numpy as np
 
-from study.configurations import Formulation, TrainingConfiguration
+from study.configurations import Formulation, TrainingConfiguration, TrainingDistribution
 
 
 @dataclasses.dataclass(frozen=True)
@@ -20,7 +20,7 @@ class Evaluation:
 class Study:
     """Everything the figures and tables read."""
     final: dict[TrainingConfiguration, Evaluation]                  # E1, T1 to T8, final checkpoint, true input: [run, band, count], all cells
-    wrong_input: dict[str, Evaluation]                              # E3, F2 Uniform, per key of WRONG_INPUTS: [run, band, count]
+    wrong_input: dict[TrainingDistribution, dict[str, Evaluation]]  # E3, F2 (T1, T3, T5), per key of WRONG_INPUTS: [run, band, count]
     curve_steps: np.ndarray                                         # time steps (millions) of the ten evaluated checkpoints: [checkpoint]
     curves: dict[TrainingConfiguration, Evaluation]                 # E2 (last checkpoint E1), T1 to T6, training cells: [run, checkpoint, band, count]
     multiplier_variation: dict[TrainingConfiguration, np.ndarray]   # S(lambda), T1 to T6: [run]

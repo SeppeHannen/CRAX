@@ -16,7 +16,8 @@ FIRST_CHECKPOINT_AFTER_ROUND_156 = 1  # checkpoint 0 lies before 10^8 time steps
 
 def input_evaluation(study: Study, name: str) -> Evaluation:
     """F2 under Uniform sampling with the context input ``name`` (TRUE_INPUT or a key of WRONG_INPUTS)."""
-    return study.final[configuration_of(Formulation.F2, TrainingDistribution.UNIFORM)] if name == TRUE_INPUT else study.wrong_input[name]
+    uniform = TrainingDistribution.UNIFORM
+    return study.final[configuration_of(Formulation.F2, uniform)] if name == TRUE_INPUT else study.wrong_input[uniform][name]
 
 
 def final_measures(study: Study, configuration: TrainingConfiguration) -> dict[Measure, np.ndarray]:

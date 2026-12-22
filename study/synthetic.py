@@ -185,7 +185,11 @@ def synthetic_study() -> Study:
     final[reference_policy(_F3)] = synthetic_runs(np.random.default_rng(8), blind_cost(ALL_CELLS), 0.0)
 
     input_sensitivity = generator.lognormal(0.0, 0.35, RUNS)  # how strongly a run of F2 follows its context input
-    wrong_input = synthetic_wrong_inputs(generator, final[configuration_of(_F2, _UNIFORM)], conditioned_cost(TRAINING_CONTEXTS), input_sensitivity)
+    # The curricula have generators of their own, so that adding them left every other invented number unchanged.
+    wrong_input = {
+        distribution: synthetic_wrong_inputs(own_generator, final[configuration_of(_F2, distribution)], conditioned_cost(TRAINING_CONTEXTS), input_sensitivity)
+        for distribution, own_generator in ((_UNIFORM, generator), (_PLR, np.random.default_rng(9)), (_SCG, np.random.default_rng(10)))
+    }
 
     curve_steps = 51.1 * np.arange(1, 11)
     curves, multiplier_variation = {}, {}

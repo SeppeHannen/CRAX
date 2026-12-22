@@ -32,7 +32,7 @@ def formulation_panels(study: Study) -> list[Panel]:
 
 def fixed_input_panels(study: Study) -> list[Panel]:
     """F2 under Uniform sampling with each of the three fixed inputs."""
-    return [(f"F2, {name}", study.wrong_input[name]) for name in WRONG_INPUT_GROUPS["fixed"]]
+    return [(f"F2, {name}", input_evaluation(study, name)) for name in WRONG_INPUT_GROUPS["fixed"]]
 
 
 def fixed_input_cell(name: str) -> tuple[int, int]:
