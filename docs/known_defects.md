@@ -78,8 +78,9 @@ experiment's write-up.
   the context inputs. Fix: Safe Goal Point observes every sensor as a share of a
   fixed limit (`SafeGoal.sensor_limits`; `upstream_notes.md`, item 36), and the
   runs of the thesis switch the running normaliser off
-  (`--normalize_observations false`, `training/experiments/thesis.py`). Whether the
-  drop in return disappears is what W&B group `curricula_trial_fixed_scaling` shows.
+  (`--normalize_observations false`, `training/experiments/thesis.py`). With that,
+  the drop is gone (W&B group `curricula_trial_fixed_scaling`): return at round 30 is
+  27.2 (F2) and 27.3 (F3) instead of 10.4 and 10.5, so the scaling was its main cause.
 - **A told policy under `staged` was blind to any context but the current
   stage's** (found 2026-10-15, fixed 2026-10-16 on `experiment/goal_point_learners_500M`,
   which is merged into `generalization`).

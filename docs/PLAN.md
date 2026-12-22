@@ -17,7 +17,7 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 Last updated: 2026-12-22.
 
 - **Next for Seppe:** 1.1 to 1.5 and 1.7.
-- **Next for Claude:** 2.2.
+- **Next for Claude:** 2.2, the open question on the fixed sensor limits: do they make Uniform learn less well? Ask Seppe for the OK to start two full Uniform runs (F2 and F3, 780 rounds, about 400 SBU), and compare them with the finished runs of `turn_actuator_500M`. **Phase 3 waits for this.** Details: `docs/README.md`, *Open issues*.
 
 | Phase | What it gives the thesis | Status |
 |---|---|---|
@@ -88,7 +88,7 @@ Training with F2 and F3 has run on a GPU (2.1). PLR, SCG, and the evaluations ha
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
 | 2.1 | **GPU.** Run a Snellius smoke test: ten rounds of F2 and F3 (`scripts/experiments/snellius_smoke.py`). Limit: at most 40 minutes, about 170 SBU. | Claude | Both runs appear in W&B (Weights & Biases) with a checkpoint and training log, with no errors. Result: W&B group `snellius_smoke_v3`, 2026-12-22, both finished without errors. | done |
-| 2.2 | **GPU.** Run short jobs with PLR and with SCG (`scripts/experiments/curricula_trial.py`). Run long enough for SCG to change its contexts: its first change comes after round 13, when the first full episodes end. | Claude | The training log shows that both curricula select contexts as intended. Result (W&B group `curricula_trial`, 2026-12-22): all four runs finished. PLR works as intended. SCG follows its own rules, but the policy loses most of its return when the first hazards appear, partly or wholly through a scaling fault (`docs/README.md`, *Open issues*). The fault is fixed: all sensors now have fixed limits. Still to do: the repeat with Uniform and SCG (W&B group `curricula_trial_fixed_scaling`). | doing |
+| 2.2 | **GPU.** Run short jobs with PLR and with SCG (`scripts/experiments/curricula_trial.py`). Run long enough for SCG to change its contexts: its first change comes after round 13, when the first full episodes end. | Claude | The training log shows that both curricula select contexts as intended. Result (W&B group `curricula_trial`, 2026-12-22): all four runs finished. PLR works as intended. SCG follows its own rules, but the policy loses most of its return when the first hazards appear, partly or wholly through a scaling fault (`docs/README.md`, *Open issues*). The fault is fixed: all sensors now have fixed limits. In the repeat (W&B group `curricula_trial_fixed_scaling`), the drop is gone, and SCG reaches all contexts up to 10 hazards within 78 rounds, but not yet 14 to 16. Still to do: Uniform learned less well with fixed limits (`docs/README.md`, *Open issues*); check this with two full Uniform runs. | doing |
 | 2.3 | **GPU.** Evaluate the same stored policy twice as Snellius jobs (`training.experiments.snellius_evaluations`). | Claude | Both outcomes are compared. Result (2026-12-22): E1, E3, and E4 work on Snellius, with outcomes in W&B. The repeat was not identical (66% of the episode returns differ), but the differences are no larger than normal noise. Open: accept this (`docs/README.md`, *Open issues*). E2 has not run yet; it needs a full run. | waiting (Seppe) |
 | 2.4 | Measure from steps 2.1 to 2.3: hours per run, hours per evaluation, and how many jobs run at the same time. | Claude | *Compute* and *Dates* contain measured numbers. Six jobs ran at the same time; the maximum is not known. | done |
 | 2.5 | Implement the option for a larger policy network. | Claude | Not needed: 1.6 is no. | dropped |
