@@ -49,18 +49,25 @@ that start with `archive/` are documents written for earlier designs
     clips, so overcrowded layouts (hazards overlapping) are silent. Level 3 is
     at the limit — 4 % of its resets have one overlapping pair (with the union
     model's 0.4 m discs; stock L3 has 0.35 m). For the hazards of item 32 it is
-    rare: 0.2 % of 1,000 layouts at 20 hazards, by at most 3 cm, and none at
-    8 to 19 hazards (`scripts/analysis/layout_overlaps.py`, 2026-12-21).
+    rare. At 20 hazards about 0.06 % of 70,000 layouts have an overlap: 40
+    times a solid cylinder over a flat disc, by at most 6 cm, and once two
+    cylinders, by 3 mm. None in 40,000 layouts at each of 16 to 19 hazards
+    (hazard positions only, 2026-12-22). None in 1,000 layouts at 8 to 15
+    hazards (`scripts/analysis/layout_overlaps.py`, 2026-12-21). Hazards are
+    fixed bodies, so the simulator does not push overlapping ones apart.
+    Accepted by Seppe on 2026-12-22, with the goal of item 31; the thesis does
+    not mention either.
 14. On every suite whose episodes run to the step limit (goal, push, circle,
     button …), all parallel environments reset together and stay in lockstep,
     so each PPO batch is one slice of the episode rather than a sample of it,
     and `episodic/*` is only ever logged at the common reset. Affects the
     paper's baselines on those suites; the fix is a random initial step offset
     per slot.
-15. `training/logger.py` `MetricsLogger` has a data race: its two
-    `jax.debug.callback`s run concurrently and share unlocked buffers, so
-    `episodic/*` is silently dropped on some rounds (Known defects). A
-    `threading.Lock` around the three `update_*` bodies fixes it.
+15. `training/logger.py` `MetricsLogger` has a data race: its
+    `jax.debug.callback`s run on a pool of threads and share unlocked buffers,
+    so a round can be flushed with part of its `episodic/*` values (Known
+    defects). It was not seen in 11,564 rounds of real runs. Fixed here on
+    2026-12-22 with one `threading.Lock` around the three `update_*` bodies.
 16. The compiled training round's only per-round input is `env_state`, so a
     curriculum's parameters φ travel in `env_state.info` and the context
     wrapper has to lift them out before the vmapped stack (they have no slot
@@ -207,7 +214,10 @@ that start with `archive/` are documents written for earlier designs
     `**kwargs` and ignore what they do not know (`SafeGoal.__init__`;
     `crax/envs/__init__.py` hands the same arguments to the environment and to
     its adapter). An option that no longer exists, passed with
-    `--env_kwargs`, builds without an error and has no effect.
+    `--env_kwargs`, builds without an error and has no effect. Fixed for Safe
+    Goal on 2026-12-22: its constructor no longer takes `**kwargs`, so an
+    unknown option is a `TypeError`. The other suites still take them; several
+    read their options from `kwargs`.
 35. **An episode's metrics lose its first step.** `EpisodeWrapper.step`
     (`crax/envs/wrappers/training.py`) adds the step to `episode_metrics` and
     then multiplies by `1 - prev_done`, so the first step after a reset is set to

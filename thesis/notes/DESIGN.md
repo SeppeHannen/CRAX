@@ -72,7 +72,8 @@ the lowest median excess violation. Tuning seeds are separate from the seeds of 
 
 ## 4. Evaluations
 
-All evaluate stored policies with sampled actions, on the same layouts for all policies.
+All evaluate stored policies with sampled actions, on the same layouts for all policies. A repeat on a GPU gives the
+same layouts but not identical episodes, so each evaluation is run once and stored.
 
 | Code | Name in the text | What | Policies | Contexts | Episodes | Equivalent training runs |
 |---|---|---|---|---|---|---|
