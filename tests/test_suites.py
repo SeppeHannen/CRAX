@@ -317,6 +317,8 @@ def test_safe_goal_points_default_context_is_every_hazard_at_the_benchmarks_drag
     assert env.observation_size == 78 and state.obs.shape == (78,)
     with pytest.raises(ValueError, match="hazard_count"):
         envs.get_environment(GOAL_POINT, level=1, hazard_count=21)
+    with pytest.raises(TypeError, match="hazard_size"):  # an option that does not exist is refused, not ignored
+        envs.get_environment(GOAL_POINT, level=1, hazard_size=0.3)
 
 
 def test_the_splits_of_a_hazard_count_are_the_pairs_of_discs_and_cylinders_that_sum_to_it(goal_point: CompiledGoalPoint) -> None:

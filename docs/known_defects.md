@@ -147,14 +147,22 @@ experiment's write-up.
   `crax/envs/safe_push.py`) with no early termination, so almost no
   training episode completes per round at small budgets and sampled /
   experienced stay at the initial stage. Expected, not a bug.
-- **The stock `MetricsLogger` drops `episodic/*` for some rounds** (found
-  2026-10-09, not fixed — upstream). Its two `jax.debug.callback`s
-  (`update_env_metrics`, `update_train_metrics`) run on different threads and
-  share unlocked state; when the second flushes while the first is still
-  appending, that round's episodic metrics are lost (seen: 3 of 19 keys
-  logged at one round, the rest carried into the next). Our
-  `training_curriculum/*` metrics are not affected (one callback, host-side
-  completion). Tests must not compare the two paths' outputs.
+- **The stock `MetricsLogger` could log a round with part of its `episodic/*`
+  values** (seen once on 2026-10-09 in a small test: 3 of 19 keys at one
+  round, the rest carried into the next; fixed 2026-12-22). Its callbacks run
+  on a pool of threads and shared state without a lock. If the training
+  callback arrived while the environment callback was still storing its
+  values, the round was flushed with the values stored so far.
+  - *Checked on 2026-12-22.* No `episodic/*` value is missing in any of the
+    11,564 logged rounds of 24 GPU runs: the 16 runs of the current design
+    and the 8 of `goal_point_learners_500M`. In 7,500 rounds of small CPU runs
+    the two callbacks never overlapped. So it does not happen in practice; it
+    needs a round that is shorter than one callback.
+  - *The fix.* One lock around the logger's update methods
+    (`training/logger.py`). `tests/test_logger.py` forces the overlap: without
+    the lock it logs 3 of 19 values, with it all 19.
+  - *What it did not touch.* Training itself: the logger only reads values.
+    Thesis results do not read `episodic/*`.
 
 - **The multiplier network started from the same random weights in every run**
   (recorded and fixed 2026-12-21). `NetworkConstraint` had a seed of its own

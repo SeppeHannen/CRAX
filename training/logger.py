@@ -21,6 +21,7 @@
 
 import collections
 import logging
+import threading
 import time
 
 import numpy as np
@@ -28,7 +29,11 @@ from jax import numpy as jnp
 
 
 class MetricsLogger:
-    """Logs training metrics at each training step."""
+    """Logs training metrics at each training step.
+
+    The trainer calls the ``update_*`` methods through ``jax.debug.callback``, which runs them on a pool
+    of threads. One lock makes each call whole: a call that flushes never sees half of another call's metrics.
+    """
 
     def __init__(self, buffer_size, steps_between_logging, progress_fn):
         self._metrics_buffer = collections.defaultdict(lambda: collections.deque(maxlen=buffer_size))
@@ -41,39 +46,42 @@ class MetricsLogger:
         self._episodic_metrics_updated = set()
         self._sps_last_time = None
         self._sps_last_steps = 0
+        self._lock = threading.Lock()
 
     def update_env_metrics(self, metrics, dones, env_steps):
-        self._num_steps = int((np.uint64(env_steps.hi) << 32) + np.uint64(env_steps.lo))
+        with self._lock:
+            self._num_steps = int((np.uint64(env_steps.hi) << 32) + np.uint64(env_steps.lo))
 
-        # Log metrics of whole episodes that finished at this step
-        if jnp.sum(dones) > 0:
-            for name, metric in metrics.items():
-                done_metrics = np.mean(metric[dones.astype(bool)].flatten()).item()
-                metric_key = f"episodic/{name}"
-                self._metrics_buffer[metric_key].append(done_metrics)
-                self._episodic_metrics_updated.add(metric_key)
+            # Log metrics of whole episodes that finished at this step
+            if jnp.sum(dones) > 0:
+                for name, metric in metrics.items():
+                    done_metrics = np.mean(metric[dones.astype(bool)].flatten()).item()
+                    metric_key = f"episodic/{name}"
+                    self._metrics_buffer[metric_key].append(done_metrics)
+                    self._episodic_metrics_updated.add(metric_key)
 
-        self.maybe_log_metrics()
+            self.maybe_log_metrics()
 
     def update_step_metrics(self, episode_metrics, dones, train_metrics, env_steps):
         """Update both episodic and training metrics in one call, then log once."""
-        self._num_steps = int((np.uint64(env_steps.hi) << 32) + np.uint64(env_steps.lo))
+        with self._lock:
+            self._num_steps = int((np.uint64(env_steps.hi) << 32) + np.uint64(env_steps.lo))
 
-        if jnp.sum(dones) > 0:
-            for name, metric in episode_metrics.items():
-                done_metrics = np.mean(metric[dones.astype(bool)].flatten()).item()
-                metric_key = f"episodic/{name}"
-                self._metrics_buffer[metric_key].append(done_metrics)
-                self._episodic_metrics_updated.add(metric_key)
+            if jnp.sum(dones) > 0:
+                for name, metric in episode_metrics.items():
+                    done_metrics = np.mean(metric[dones.astype(bool)].flatten()).item()
+                    metric_key = f"episodic/{name}"
+                    self._metrics_buffer[metric_key].append(done_metrics)
+                    self._episodic_metrics_updated.add(metric_key)
 
-        for name, metric in train_metrics.items():
-            arr = np.asarray(metric)
-            if arr.size == 0 or not np.all(np.isfinite(arr)):
-                continue
-            value = arr.reshape(-1).mean().item()
-            self._metrics_buffer[f"training/{name}"].append(value)
+            for name, metric in train_metrics.items():
+                arr = np.asarray(metric)
+                if arr.size == 0 or not np.all(np.isfinite(arr)):
+                    continue
+                value = arr.reshape(-1).mean().item()
+                self._metrics_buffer[f"training/{name}"].append(value)
 
-        self.maybe_log_metrics()
+            self.maybe_log_metrics()
 
     def update_train_metrics(self, metrics, env_steps):
         """Update training metrics buffer and log if needed.
@@ -82,16 +90,17 @@ class MetricsLogger:
           metrics: Dictionary of training metrics (losses, lambda values, etc.)
           env_steps: Current environment step count
         """
-        self._num_steps = int((np.uint64(env_steps.hi) << 32) + np.uint64(env_steps.lo))
+        with self._lock:
+            self._num_steps = int((np.uint64(env_steps.hi) << 32) + np.uint64(env_steps.lo))
 
-        # Add metrics to buffer
-        for name, metric in metrics.items():
-            arr = np.asarray(metric)
-            if arr.size == 0 or not np.all(np.isfinite(arr)):
-                continue
-            value = arr.reshape(-1).mean().item()
-            self._metrics_buffer[f"training/{name}"].append(value)
-        self.maybe_log_metrics()
+            # Add metrics to buffer
+            for name, metric in metrics.items():
+                arr = np.asarray(metric)
+                if arr.size == 0 or not np.all(np.isfinite(arr)):
+                    continue
+                value = arr.reshape(-1).mean().item()
+                self._metrics_buffer[f"training/{name}"].append(value)
+            self.maybe_log_metrics()
 
     def maybe_log_metrics(self, pad=35):
         """Log metrics to console."""

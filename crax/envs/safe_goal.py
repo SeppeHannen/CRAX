@@ -148,7 +148,6 @@ class SafeGoal(PipelineEnv, ABC):
             hazard_count: Optional[int] = None,
             # Debug
             debug: bool = False,
-            **kwargs,
     ):
         # Store debug flag early for use in initialization
         self._debug = debug
