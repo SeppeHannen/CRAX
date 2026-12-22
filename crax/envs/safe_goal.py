@@ -335,7 +335,7 @@ class SafeGoal(PipelineEnv, ABC):
         # Check if all required sensors were found
         missing_sensors = [name for name, found in sensor_found_flags.items() if not found]
         if missing_sensors:
-            print(f"Warning: Could not find the following required sensors: {missing_sensors}")
+            raise ValueError(f"{type(self).__name__}: model is missing required sensors {missing_sensors}")
         # --- End Sensor Info ---
 
         # Reward

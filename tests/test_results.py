@@ -211,3 +211,11 @@ def test_tuning_takes_the_highest_return_among_the_safe_candidates_and_the_safes
         return_threshold(f3)
     with pytest.raises(ValueError, match="expected 3 different"):
         candidates_of(runs[1:])
+
+    # an incomplete tuning evaluation (wrong episode count or missing context) is refused
+    bad_episodes = dataclasses.replace(runs[0], outcomes=(dataclasses.replace(
+        runs[0].outcomes[0], episode_returns=runs[0].outcomes[0].episode_returns[:, :64],
+        episode_costs=runs[0].outcomes[0].episode_costs[:, :64], steps_outside_arena=runs[0].outcomes[0].steps_outside_arena[:, :64],
+    ),))
+    with pytest.raises(ValueError, match="64 episodes per case, expected 128"):
+        candidates_of([bad_episodes, *runs[1:]])

@@ -73,6 +73,7 @@ from typing import Callable, Optional
 import jax
 import jax.numpy as jnp
 import numpy as np
+from crax.envs import UNIFIED_STEP_OUTPUTS
 from crax.envs.base import Env, State, Wrapper
 from crax.envs.wrappers.training import EpisodeWrapper, VmapWrapper
 
@@ -179,16 +180,16 @@ class ContextualAutoResetWrapper(Wrapper):
         pipeline_state = jax.tree_util.tree_map(where_done, fresh.pipeline_state, stepped.pipeline_state)
         obs = jax.tree_util.tree_map(where_done, fresh.obs, stepped.obs)
 
-        # Per-episode info the env wrote at reset (its view of the context, e.g.
-        # `velocity_threshold`, plus `cost`, `step_count`, ...) must also switch
-        # to the fresh episode's values where done. Episode bookkeeping owned by
-        # EpisodeWrapper (`steps`, `truncation`, `episode_done`, `episode_metrics`)
-        # is deliberately kept from the stepped state: the trainer reads the
-        # *finished* episode's metrics there, and `steps` is zeroed on the next
-        # step above.
+        # Per-episode state the env wrote at reset (its view of the context, e.g.
+        # `velocity_threshold`, plus layout and `step_count`) must also switch to
+        # the fresh episode's values where done. Outputs of the step just taken —
+        # EpisodeWrapper's bookkeeping (`steps`, `truncation`, `episode_done`,
+        # `episode_metrics`) and UnifiedEnvAdapter's step outputs (`cost`,
+        # `raw_reward`, `shaped_reward`) — are kept from the stepped state so the
+        # trainer reads the finished step's values.
         info = dict(stepped.info)
         for key, fresh_value in fresh.info.items():
-            if key in _EPISODE_BOOKKEEPING or key in _WRAPPER_OWNED:
+            if key in _EPISODE_BOOKKEEPING or key in _WRAPPER_OWNED or key in UNIFIED_STEP_OUTPUTS:
                 continue
             if key in info and _same_structure(fresh_value, info[key]):
                 info[key] = jax.tree_util.tree_map(where_done, fresh_value, info[key])

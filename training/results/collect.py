@@ -38,10 +38,10 @@ def collect_study(runs: Sequence[TrainedRun]) -> Study:
     _require_shared_randomness(runs)
     uniform = {formulation: of[configuration_of(formulation, TrainingDistribution.UNIFORM)] for formulation in FORMULATIONS}
     return Study(
-        final={configuration: _over_runs([_on_cells(_only(run, "true_input"), ALL_CELLS) for run in of[configuration]]) for configuration in TRAINING_CONFIGURATIONS},
+        final={configuration: _over_runs([outcomes_on_cells(only_evaluation(run, "true_input"), ALL_CELLS) for run in of[configuration]]) for configuration in TRAINING_CONFIGURATIONS},
         wrong_input={
             distribution: {
-                name: _over_runs([_on_cells(_only(run, "wrong_input"), TRAINING_CONTEXTS, condition=name) for run in of[configuration_of(Formulation.F2, distribution)]])
+                name: _over_runs([outcomes_on_cells(only_evaluation(run, "wrong_input"), TRAINING_CONTEXTS, condition=name) for run in of[configuration_of(Formulation.F2, distribution)]])
                 for name in WRONG_INPUTS
             }
             for distribution in TrainingDistribution
@@ -49,7 +49,7 @@ def collect_study(runs: Sequence[TrainedRun]) -> Study:
         curve_steps=np.asarray(rounds_evaluated) * steps_per_round.pop() / 1e6,
         curves={configuration: _over_runs([_curve(run, rounds_evaluated) for run in of[configuration]]) for configuration in CONFIGURATIONS_ON_TRAINING_CONTEXTS},
         multiplier_variation={configuration: np.asarray([multiplier_variation(run) for run in of[configuration]]) for configuration in CONFIGURATIONS_ON_TRAINING_CONTEXTS},
-        changing_drag={formulation: _over_runs([_on_walks(_only(run, "changing_drag")) for run in uniform[formulation]]) for formulation in FORMULATIONS},
+        changing_drag={formulation: _over_runs([_on_walks(only_evaluation(run, "changing_drag")) for run in uniform[formulation]]) for formulation in FORMULATIONS},
     )
 
 
@@ -82,7 +82,7 @@ def _require_shared_randomness(runs: Sequence[TrainedRun]) -> None:
         raise ValueError(f"the evaluations used different seeds {sorted(seeds)}; policies are compared on the same layouts")
 
 
-def _only(run: TrainedRun, evaluation: str) -> CaseOutcomes:
+def only_evaluation(run: TrainedRun, evaluation: str) -> CaseOutcomes:
     found = run.of_evaluation(evaluation)
     if len(found) != 1 or found[0].environment_steps != ROUNDS * run.environment_steps_per_round:
         raise ValueError(f"run {run.name}: expected one evaluation {evaluation!r} of the checkpoint of round {ROUNDS}, found steps {[o.environment_steps for o in found]}")
@@ -98,11 +98,11 @@ def _curve(run: TrainedRun, rounds_evaluated: Sequence[int]) -> Evaluation:
     found = [outcomes.environment_steps // run.environment_steps_per_round for outcomes in earlier]
     if found != list(rounds_evaluated[:-1]):
         raise ValueError(f"run {run.name}: evaluated checkpoints of rounds {found}, expected {list(rounds_evaluated[:-1])}")
-    checkpoints = [*earlier, _only(run, "true_input")]
-    return _stacked([_on_cells(outcomes, TRAINING_CONTEXTS, episodes=EPISODES_PER_CHECKPOINT) for outcomes in checkpoints])
+    checkpoints = [*earlier, only_evaluation(run, "true_input")]
+    return _stacked([outcomes_on_cells(outcomes, TRAINING_CONTEXTS, episodes=EPISODES_PER_CHECKPOINT) for outcomes in checkpoints])
 
 
-def _on_cells(outcomes: CaseOutcomes, cells: np.ndarray, condition: str = TRUE_INPUT, episodes: Optional[int] = None) -> Evaluation:
+def outcomes_on_cells(outcomes: CaseOutcomes, cells: np.ndarray, condition: str = TRUE_INPUT, episodes: Optional[int] = None) -> Evaluation:
     """[band, count] for the selected cells, NaN elsewhere: the outcomes under ``condition``,
     of the first ``episodes`` episodes of each case or of all."""
     rows = np.flatnonzero(outcomes.cases.conditions == condition)

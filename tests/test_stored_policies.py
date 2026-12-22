@@ -38,6 +38,14 @@ def test_the_evaluations_have_the_cases_of_the_thesis() -> None:
     assert not true_input.walk_sizes.any()
 
 
+def test_outcomes_refuse_episodes_that_left_the_arena() -> None:
+    cases = true_input_cases(cells([4], [3]))
+    zeros = np.zeros((1, 4))
+    outside = np.array([[0.0, 0.0, 12.0, 0.0]])
+    with pytest.raises(ValueError, match="1 of 4 episodes left the arena"):
+        CaseOutcomes("true_input", 0, 0, cases, episode_returns=zeros, episode_costs=zeros, steps_outside_arena=outside)
+
+
 def test_a_wrong_input_is_the_stated_value_and_stays_in_the_context_space() -> None:
     """The fixed inputs are given as values, not as cells; an error beyond an edge gives the edge:
     1.475 + 0.05 is 1.5, not the middle of the last band."""

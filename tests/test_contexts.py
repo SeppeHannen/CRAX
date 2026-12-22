@@ -514,6 +514,63 @@ def test_context_changes_exactly_at_episode_end(suite, env):
     assert not np.any(np.stack(done_history).all(axis=1)), "every slot ended on the same step: slots are synchronised"
 
 
+def test_step_cost_is_kept_on_the_step_an_episode_ends():
+    """On the step an episode ends, ContextualAutoResetWrapper resets per-episode state
+    to the fresh episode, but keeps per-step outputs such as info['cost'] from the step
+    that just finished so PPO-Lagrange's multiplier update sees the terminal step's cost."""
+    from crax.envs import UnifiedEnvAdapter
+    from crax.envs.base import Env, State
+    from crax.envs.context import CONTEXT_KEY
+
+    step_cost = 7.0
+
+    class ConstantCostEnv(Env):
+        def reset(self, rng):
+            return self.reset_with_context(rng, jnp.zeros((1,), jnp.float32))
+
+        def reset_with_context(self, rng, episode_context):
+            del rng
+            return State(
+                pipeline_state=jnp.zeros((1,), jnp.float32),
+                obs=jnp.zeros((2,), jnp.float32),
+                reward=jnp.array(0.0, jnp.float32),
+                done=jnp.array(0.0, jnp.float32),
+                metrics={"cost": jnp.array(0.0, jnp.float32)},
+                info={CONTEXT_KEY: episode_context, "cost": jnp.array(0.0, jnp.float32)},
+            )
+
+        def step(self, state, action):
+            del action
+            cost = jnp.array(step_cost, jnp.float32)
+            return state.replace(
+                reward=jnp.array(1.0, jnp.float32),
+                metrics={"cost": cost},
+                info={**state.info, "cost": cost},
+            )
+
+        @property
+        def observation_size(self):
+            return 2
+
+        @property
+        def action_size(self):
+            return 1
+
+        @property
+        def backend(self):
+            return "mjx"
+
+    space = C.box(parameter=(0.0, 1.0))
+    wrapped = C.wrap_for_context_evaluation(UnifiedEnvAdapter(ConstantCostEnv()), C.UniformDistribution(space), episode_length=3)
+    state = wrapped.reset(jax.random.split(jax.random.PRNGKey(0), 4))
+    actions = jnp.zeros((4, 1), jnp.float32)
+    for step_index in range(3):
+        state = wrapped.step(state, actions)
+        np.testing.assert_allclose(np.asarray(state.info["cost"]), step_cost)
+        if step_index == 2:
+            assert np.all(np.asarray(state.done) == 1.0)
+
+
 def test_evaluation_episodes_start_at_step_zero_and_are_summed_whole(suite, env):
     """The Evaluator sums an episode's metrics until its first `done`. On the evaluation
     stack every episode starts at step 0, so what it reports is the whole episode: the

@@ -4,6 +4,19 @@ Faults in the code or in recorded data that a reader of the results has to know
 about. A bug found during an experiment is added here, not narrated in the
 experiment's write-up.
 
+- **Training lost the cost of the last step of every episode** (found and fixed
+  2026-12-22). When an episode ended, `ContextualAutoResetWrapper`
+  (`training/contexts/wrapper.py`) replaced `state.info['cost']` by the cost of
+  the fresh episode, which is 0. The multiplier update and the cost critic read
+  that value. `tests/test_contexts.py` now checks it.
+  - *What it did.* One step in 1000 counted as free, so on average the
+    multiplier saw about 0.1% less cost than the policy caused. The effect on
+    trained policies was not measured.
+  - *What it did not touch.* Evaluation costs: those are summed in
+    `episode_metrics`, which was kept.
+  - *What follows.* Every context run before this fix has it, F2 and F3 alike,
+    also the Uniform runs of `experiments/2026-12-22_sensor_scaling.md`.
+
 - **Goal-point's contact solver did not converge; every cost up to
   2026-10-21 was measured under it** (found and fixed 2026-11-11). The stock
   benchmark solves goal-point's contacts with the CG solver at 4 iterations. A

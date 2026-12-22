@@ -813,7 +813,7 @@ def train(
     # Handle optional cost_value network for constrained RL variants
     cost_value_params = None
     if ppo_network.cost_value_network is not None:
-        cost_value_params = ppo_network.cost_value_network.init(key_value)
+        cost_value_params = ppo_network.cost_value_network.init(key_cost_value)
 
     encoder_params = None
     if ppo_network.encoder_network is not None:

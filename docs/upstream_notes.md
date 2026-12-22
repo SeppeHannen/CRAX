@@ -236,3 +236,8 @@ that start with `archive/` are documents written for earlier designs
     with PPO and also replaced the statistics by constants. What it costs under
     Uniform sampling, one seed: about 5% of the return on the training contexts
     at a similar cost (`experiments/2026-12-22_sensor_scaling.md`).
+37. **The reward critic and the cost critic initialised with identical weights.**
+    In `training/agents/ppo/train.py`, `key_cost_value` is split from
+    `global_key`, then never used: `cost_value_network.init` received
+    `key_value`, the same key as `value_network.init`. Fixed here on 2026-12-22
+    to pass `key_cost_value`.

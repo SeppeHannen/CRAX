@@ -105,6 +105,11 @@ _envs = {
 }
 
 
+# Per-step outputs that UnifiedEnvAdapter writes into state.info after every step:
+# outputs of the transition just taken (like state.reward), not persistent state of the next episode.
+UNIFIED_STEP_OUTPUTS = frozenset({'cost', 'raw_reward', 'shaped_reward'})
+
+
 class UnifiedEnvAdapter(Wrapper):
     """A wrapper that provides a unified safety-compatible interface.
 

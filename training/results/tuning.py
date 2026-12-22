@@ -17,10 +17,12 @@ from typing import Dict, List, Mapping, Sequence, Tuple
 import numpy as np
 
 from study.configurations import Formulation, TrainingConfiguration, TrainingDistribution, configuration_of
+from study.context_space import EVALUATION_HAZARD_COUNT, TRAINING_CONTEXTS
 from study.measures import excess_violation
 from training.config import WANDB_ENTITY, WANDB_PROJECT
+from training.results.collect import only_evaluation, outcomes_on_cells
 from training.results.runs import TrainedRun, fetch_trained_runs
-from training.stored_policies.cases import DIMENSION_NAMES
+from training.stored_policies.evaluations import EVALUATIONS
 from training.stored_policies.outcomes import CaseOutcomes
 
 EVALUATION = "tuning"
@@ -39,7 +41,7 @@ class Candidate:
 
     @property
     def median_return(self) -> float:
-        return float(np.median([_outcomes(run).mean_return.mean() for run in self.runs]))
+        return float(np.median([outcomes_on_cells(_outcomes(run), TRAINING_CONTEXTS).episode_return[TRAINING_CONTEXTS].mean() for run in self.runs]))
 
     @property
     def median_excess_violation(self) -> float:
@@ -75,21 +77,19 @@ def return_threshold(candidate: Candidate) -> float:
     from the setting chosen for F2 under Uniform sampling."""
     if candidate.configuration != configuration_of(Formulation.F2, TrainingDistribution.UNIFORM):
         raise ValueError(f"the return threshold is calibrated on F2 under Uniform sampling, not on {candidate.configuration.code}")
-
-    def return_without_hazards(outcomes: CaseOutcomes) -> float:
-        without = outcomes.cases.contexts[:, DIMENSION_NAMES.index("hazard_count")] == 0
-        return float(outcomes.mean_return[without].mean())
-
-    return 0.5 * float(np.median([return_without_hazards(_outcomes(run)) for run in candidate.runs]))
+    without_hazards = TRAINING_CONTEXTS & (EVALUATION_HAZARD_COUNT == 0)
+    return 0.5 * float(np.median([
+        outcomes_on_cells(_outcomes(run), TRAINING_CONTEXTS).episode_return[without_hazards].mean() for run in candidate.runs
+    ]))
 
 
 def _outcomes(run: TrainedRun) -> CaseOutcomes:
-    (outcomes,) = run.of_evaluation(EVALUATION)
-    return outcomes
+    return only_evaluation(run, EVALUATION)
 
 
 def _excess_violation(outcomes: CaseOutcomes) -> float:
-    return float(excess_violation(outcomes.mean_cost, outcomes.cost_spread, np.ones(outcomes.cases.count, dtype=bool), outcomes.episodes))
+    evaluation = outcomes_on_cells(outcomes, TRAINING_CONTEXTS)
+    return float(excess_violation(evaluation.cost, evaluation.cost_spread, TRAINING_CONTEXTS, EVALUATIONS[EVALUATION].episodes))
 
 
 def main() -> None:

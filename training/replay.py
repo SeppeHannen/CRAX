@@ -124,18 +124,18 @@ def _fetch_checkpoint(run: wandb.apis.public.Run, step: str, cache: pathlib.Path
 
 
 def require_the_runs_policy_code(run_commit: str, repository: pathlib.Path) -> None:
-    """Refuse unless this checkout is the run's commit, or descends from it with :data:`POLICY_CODE` untouched."""
+    """Refuse unless this checkout is the run's commit, or descends from it with :data:`POLICY_CODE`
+    untouched (including uncommitted working-tree changes)."""
     git = ["git", "-C", str(repository)]
     head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    if head == run_commit:
-        return
-    is_ancestor = subprocess.run([*git, "merge-base", "--is-ancestor", run_commit, head], capture_output=True).returncode == 0
-    if not is_ancestor:
-        raise RuntimeError(
-            f"this checkout ({head[:12]}) does not descend from the run's commit {run_commit[:12]}; a policy is replayed by the "
-            f"code that trained it: `git worktree add ../CRAX-replay {run_commit[:12]}`"
-        )
-    changed = subprocess.run([*git, "diff", "--name-only", run_commit, head, "--", *POLICY_CODE], capture_output=True, text=True, check=True).stdout
+    if head != run_commit:
+        is_ancestor = subprocess.run([*git, "merge-base", "--is-ancestor", run_commit, head], capture_output=True).returncode == 0
+        if not is_ancestor:
+            raise RuntimeError(
+                f"this checkout ({head[:12]}) does not descend from the run's commit {run_commit[:12]}; a policy is replayed by the "
+                f"code that trained it: `git worktree add ../CRAX-replay {run_commit[:12]}`"
+            )
+    changed = subprocess.run([*git, "diff", "--name-only", run_commit, "--", *POLICY_CODE], capture_output=True, text=True, check=True).stdout
     if changed.strip():
         raise RuntimeError(
             f"this checkout changes the code the policy is made of since the run's commit {run_commit[:12]}:\n{changed}"

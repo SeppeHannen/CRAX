@@ -35,6 +35,15 @@ class CaseOutcomes:
                 raise ValueError(f"CaseOutcomes.{name} has shape {values.shape}, expected {shape}")
             if not np.isfinite(values).all():
                 raise ValueError(f"CaseOutcomes.{name} holds values that are not finite: the simulation or the policy diverged")
+        escaped = self.steps_outside_arena > 0
+        if escaped.any():
+            worst_case = int(np.argmax(self.steps_outside_arena.max(axis=1)))
+            raise ValueError(
+                f"{self.evaluation!r} at step {self.environment_steps}: "
+                f"{int(escaped.sum())} of {self.steps_outside_arena.size} episodes left the arena "
+                f"(worst context {self.cases.contexts[worst_case].tolist()}, "
+                f"max {float(self.steps_outside_arena.max()):g} steps outside)"
+            )
 
     @property
     def episodes(self) -> int:

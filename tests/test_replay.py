@@ -81,6 +81,11 @@ def test_the_replay_runs_at_the_runs_commit_or_a_descendant_that_leaves_the_poli
     trained_at = _commit(tmp_path, "training/contexts/networks.py", "networks v1")
     replay.require_the_runs_policy_code(trained_at, tmp_path)  # the run's commit itself
 
+    (tmp_path / "training/contexts/networks.py").write_text("uncommitted edit")
+    with pytest.raises(RuntimeError, match="training/contexts/networks.py"):
+        replay.require_the_runs_policy_code(trained_at, tmp_path)  # dirty working tree at the run's commit
+    (tmp_path / "training/contexts/networks.py").write_text("networks v1")
+
     _commit(tmp_path, "training/review/page.py", "a tool added later")
     replay.require_the_runs_policy_code(trained_at, tmp_path)  # descends, policy code untouched
 
