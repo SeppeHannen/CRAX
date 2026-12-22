@@ -24,6 +24,7 @@ COMMON: Tuple[str, ...] = (
     "--num_envs", "8192", "--num_timesteps", "511_180_800", "--num_evals", "21", "--num_eval_envs", "128", "--episode_length", "1000",
     "--unroll_length", "20", "--batch_size", "1024", "--num_minibatches", "32", "--num_updates_per_batch", "4",
     "--clipping_epsilon", "0.3", "--entropy_cost", "5e-3", "--discounting", "0.99", "--gae_lambda", "0.95", "--reward_scaling", "0.1",
+    "--normalize_observations", "false",  # the environment scales its sensors by fixed limits (SafeGoal.sensor_limits)
     "--plr_temperature", "1", "--plr_staleness_coefficient", "0.3", "--scg_cost_threshold", "30",
     "--measure_performance", "--skip_rollout", "--skip_video", "--store_model", "true",
 )

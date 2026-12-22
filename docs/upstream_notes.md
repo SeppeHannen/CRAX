@@ -216,3 +216,21 @@ that start with `archive/` are documents written for earlier designs
     the effect on return and cost is at most one step in a thousand. This fork
     counts an episode's transitions itself (`training/contexts/episodes.py`),
     because SCG has to recognise an episode that ran its full length.
+36. **Running observation statistics break when an input starts to vary late, and
+    the first acceleration after a reset distorts them.** Brax's normaliser, which
+    CRAX uses, has a smallest standard deviation of 10⁻⁶ and no clipping. An input
+    that was constant so far is then divided by 10⁻⁶ when it first changes
+    (`known_defects.md`). The first acceleration after a reset is in the hundreds
+    (item 33), which kept the standard deviation of the acceleration at 13 to 20
+    where a trained policy's own is 2 to 3. **Changed here on 2026-12-22** (Seppe's
+    decision), for goal-point only: every sensor is observed as its reading divided
+    by a fixed limit, cut off at −1 and 1. The limits are 10 m/s² (acceleration),
+    3 m/s (speed), 5 rad/s (turning rate), and 0.5 (magnetic field, its strength in
+    the model). The lidars and compasses already lie in [−1, 1] and are unchanged.
+    Measured over 25 contexts (0 to 20 hazards, drag 0.5 to 1.5), with a trained
+    policy (100,000 steps) and with random actions (62,500 steps): speed at most
+    2.8 m/s, turning rate at most 4.8 rad/s, 98% of the accelerations within
+    ±5 m/s² with spikes up to 153. The runs of the thesis pass
+    `--normalize_observations false`; the option and its default are unchanged.
+    Kidziński et al. (2018, arXiv:1804.00361, Section 8.1.3) report the same fault
+    with PPO and also replaced the statistics by constants.

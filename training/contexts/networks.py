@@ -11,8 +11,9 @@ reward–cost trade-off per context. A new labelled part is read by
 every network without a change here.
 
 Each network is Brax's MLP over the concatenation of its parts, each scaled its
-own way: the sensors by the trainer's running observation normaliser, whose
-statistics the trainer keeps per part; the context by Ω's box
+own way: the sensors by the trainer's running observation normaliser, or not at all
+under ``--normalize_observations false`` (the runs of the thesis, whose environment
+scales its sensors by fixed limits); the context by Ω's box
 (:func:`training.contexts.space.scale_to_bounds`), because its range is declared
 before training and must not depend on what the curriculum samples. The bounds
 are a factory keyword of plain floats so a checkpoint's config can rebuild the
@@ -101,7 +102,7 @@ def _mlp_over_parts(
     squeeze_output: bool,
 ) -> networks.FeedForwardNetwork:
     """An MLP whose input is the concatenation of the named observation parts: the sensors
-    through the running normaliser, and ``context_columns`` of the context scaled to ``bounds``."""
+    through ``preprocess_observations_fn``, and ``context_columns`` of the context scaled to ``bounds``."""
     module = networks.MLP(layer_sizes=list(layer_sizes), activation=linen.swish, kernel_init=jax.nn.initializers.lecun_uniform())
     input_size = sum(len(context_columns) if part == CONTEXT_OBSERVATION_KEY else observation_size[part][-1] for part in parts)
     columns = jnp.asarray(context_columns, dtype=jnp.int32)

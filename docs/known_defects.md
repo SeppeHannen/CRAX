@@ -61,6 +61,25 @@ experiment's write-up.
   reproduced the 10-15 run's final evaluation from its checkpoint with the
   trainer's key chain (24.8, sd 89, one episode of 1014; fresh keys 17.4–18.6).
 
+- **Under SCG the first hazards are normalised to about 10⁶** (found 2026-12-22,
+  W&B group `curricula_trial`; fixed the same day, see the end of this entry). SCG starts on the cells without hazards.
+  There the hazard lidar and the hazard compasses are constant, so the running
+  standard deviation is clipped at 10⁻⁶ (`training/acme/running_statistics.py`).
+  The first round with hazards acts on inputs divided by that. It happens again
+  for every compass that is first used later: at round 39 of the F2 run, 8 hazard
+  inputs had still never varied. That policy (16 episodes per context, drag 1,
+  CPU) has return 27.9, 22.2, 13.4, 8.0, and 0.0 at 0, 1, 2, 3, and 5 hazards; the
+  PLR policy of the same round has 31 to 33 at the same contexts. With only the
+  scale of those inputs repaired after training, the SCG policy still reaches just
+  1.8 at 5 hazards. So the fault is certain, but its share in the slow learning is
+  not: training again with the scale fixed has to show that. Uniform and PLR train
+  on all hazard counts from the first round; in the PLR run only the inputs that
+  are constant by nature have no spread. The entry below is the same fault for
+  the context inputs. Fix: Safe Goal Point observes every sensor as a share of a
+  fixed limit (`SafeGoal.sensor_limits`; `upstream_notes.md`, item 36), and the
+  runs of the thesis switch the running normaliser off
+  (`--normalize_observations false`, `training/experiments/thesis.py`). Whether the
+  drop in return disappears is what W&B group `curricula_trial_fixed_scaling` shows.
 - **A told policy under `staged` was blind to any context but the current
   stage's** (found 2026-10-15, fixed 2026-10-16 on `experiment/goal_point_learners_500M`,
   which is merged into `generalization`).

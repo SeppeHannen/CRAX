@@ -189,6 +189,8 @@ def test_the_runs_of_the_thesis_are_those_of_its_tables() -> None:
     assert contexts.arm_label("uniform", contexts.Learner.from_flags(first), False, {}, first.arm_variant) == "uniform network told learning_rate=0.00025 multiplier_rate=1"
     assert len({(job.arguments.policy_context, job.arguments.arm_variant) for job in stage_1.jobs()}) == 12
     assert load_experiment(REPOSITORY / "scripts" / "experiments" / "thesis_tuning_learner.py") == stage_1
+    # no run scales its observations by what it has seen so far: that would differ between the training distributions
+    assert not any(job.arguments.normalize_observations for stage in (stage_1, stage_2, stage_3, results) for job in stage.jobs())
 
 
 def test_the_eight_configurations_have_a_colour_of_their_own_on_the_dashboard() -> None:

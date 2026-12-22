@@ -511,6 +511,25 @@ def test_the_hazard_lidar_reads_a_solid_cylinder_and_a_flat_disc_in_separate_arr
     assert not before_a_disc[SOLID_HAZARD_LIDAR].any()
 
 
+@pytest.mark.parametrize("hazard_count, drag", [(0, 0.5), (20, 0.5), (20, 1.5)])
+def test_every_observed_value_lies_between_minus_one_and_one_and_speeds_are_not_cut_off(
+    goal_point: CompiledGoalPoint, hazard_count: int, drag: float,
+) -> None:
+    """The sensors are observed as a share of fixed limits, so the runs of the thesis need no running
+    normaliser. That includes the first observation after a reset, whose raw acceleration is in the
+    hundreds. At full thrust the robot stays below the limits of its speed and turning rate."""
+    state = goal_point.reset_into(seed=0, hazard_count=hazard_count, drag=drag)
+    observations = [np.asarray(state.obs)]
+    for turn in (0.0, 1.0):
+        for _ in range(40):
+            state = goal_point.step(state, jnp.asarray([1.0, turn]))
+            observations.append(np.asarray(state.obs))
+    assert np.abs(observations).max() <= 1.0 + 1e-6
+    velocimeter_and_gyro = slice(3, 9)
+    fastest = np.abs(np.stack(observations)[:, velocimeter_and_gyro]).max()
+    assert 0.5 < fastest < 1.0
+
+
 GYRO_ABOUT_THE_VERTICAL = 8  # the observation's entry for the turning rate the robot senses
 
 
@@ -529,4 +548,5 @@ def test_the_turn_command_turns_the_robot_in_proportion_and_the_gyro_reads_the_t
             state = goal_point.step(state, jnp.asarray([0.0, turn]))
         turning_rate = (float(state.pipeline_state.qpos[2]) - start) / seconds
         assert turning_rate == pytest.approx(3.0 * turn, abs=0.05), f"turn command {turn}"
-        assert float(state.obs[GYRO_ABOUT_THE_VERTICAL]) == pytest.approx(turning_rate, abs=0.05), f"turn command {turn}"
+        sensed = float(state.obs[GYRO_ABOUT_THE_VERTICAL]) * goal_point.env.sensor_limits["gyro"]
+        assert sensed == pytest.approx(turning_rate, abs=0.05), f"turn command {turn}"

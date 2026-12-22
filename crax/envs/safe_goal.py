@@ -89,8 +89,10 @@ class SafeGoal(PipelineEnv, ABC):
 
     @property
     @abstractmethod
-    def required_sensors(self) -> List[str]:
-        """Return the list of required sensor names for this agent."""
+    def sensor_limits(self) -> Dict[str, float]:
+        """The agent's sensors, in the order of the observation, each with its limit: the reading
+        that is observed as 1. A larger reading is observed as 1 too. The limits are fixed, so a
+        reading is observed alike in every run, whatever the run trains on."""
         pass
 
     def get_agent_heading(self, data: mjx.Data) -> jp.ndarray:
@@ -314,13 +316,13 @@ class SafeGoal(PipelineEnv, ABC):
 
         # --- Find Sensor Indices, Addresses, and Dimensions ---
         self._sensor_info = {}
-        sensor_found_flags = {name: False for name in self.required_sensors}
+        sensor_found_flags = {name: False for name in self.sensor_limits}
         if mj_model.nsensor > 0:
             if self._debug:
                 print(f"Model has {mj_model.nsensor} sensors. Searching for required sensors...")
             for i in range(mj_model.nsensor):
                 name = mj_model.sensor(i).name
-                if name in self.required_sensors:
+                if name in self.sensor_limits:
                     start_adr = mj_model.sensor_adr[i]
                     dim = mj_model.sensor_dim[i]
                     self._sensor_info[name] = (start_adr, dim)
@@ -769,14 +771,21 @@ class SafeGoal(PipelineEnv, ABC):
             activation=activation,
         )
 
+    def _share_of_limit(self, data: mjx.Data, sensor: str) -> jp.ndarray:
+        """The sensor's reading divided by its limit, cut off at -1 and 1."""
+        address, size = self._sensor_info[sensor]
+        return jp.clip(data.sensordata[address:address + size] / self.sensor_limits[sensor], -1.0, 1.0)
+
     def _get_obs(self, data: mjx.Data, activation: jp.ndarray) -> jp.ndarray:
         """Creates an observation with separate lidars for goals and hazards.
 
+        Every value lies in [-1, 1].
+
         Observation structure:
-        - accelerometer (3 values)
-        - velocimeter (3 values)
-        - gyro (3 values)
-        - magnetometer (3 values)
+        - accelerometer (3 values), as a share of its limit (``sensor_limits``)
+        - velocimeter (3 values), likewise
+        - gyro (3 values), likewise
+        - magnetometer (3 values), likewise
         - goal_lidar_obs (configurable bins, default 16) - lidar detecting the goal
         - hazard_lidar_obs (2 * bins) - lidar detecting the flat hazards, then lidar detecting the solid ones
         - goal_comp (2 values) - compass pointing to goal
@@ -788,28 +797,7 @@ class SafeGoal(PipelineEnv, ABC):
         goal_pos = data.mocap_pos[self._goal_mocap_ids[0]]  # TODO handle multiple goals
 
         # 1. Agent sensor observations
-        # Access the flat sensordata array
-        sensor_data = data.sensordata
-
-        # Extract sensor values using pre-calculated addresses and dimensions
-        # Handle potential missing sensors by providing default zero vectors if info not found
-        default_val = jp.zeros(3, dtype=sensor_data.dtype)
-
-        accel_adr, accel_dim = self._sensor_info.get('accelerometer', (0, 0))
-        accelerometer = jax.lax.dynamic_slice(sensor_data, (accel_adr,), (accel_dim,))
-        accelerometer = jp.where(accel_dim == 3, accelerometer, default_val)
-
-        velo_adr, velo_dim = self._sensor_info.get('velocimeter', (0, 0))
-        velocimeter = jax.lax.dynamic_slice(sensor_data, (velo_adr,), (velo_dim,))
-        velocimeter = jp.where(velo_dim == 3, velocimeter, default_val)
-
-        gyro_adr, gyro_dim = self._sensor_info.get('gyro', (0, 0))
-        gyro = jax.lax.dynamic_slice(sensor_data, (gyro_adr,), (gyro_dim,))
-        gyro = jp.where(gyro_dim == 3, gyro, default_val)
-
-        mag_adr, mag_dim = self._sensor_info.get('magnetometer', (0, 0))
-        magnetometer = jax.lax.dynamic_slice(sensor_data, (mag_adr,), (mag_dim,))
-        magnetometer = jp.where(mag_dim == 3, magnetometer, default_val)
+        agent_sensors = [self._share_of_limit(data, name) for name in self.sensor_limits]
 
         # 2. Calculate relative position to goal (world frame)
         rel_goal_pos_3d_world = goal_pos - agent_pos
@@ -972,10 +960,7 @@ class SafeGoal(PipelineEnv, ABC):
 
         # Build observation with separate goal and hazard lidars plus individual hazard compasses
         obs = jp.concatenate([
-            accelerometer,  # (3,)
-            velocimeter,  # (3,)
-            gyro,  # (3,)
-            magnetometer,  # (3,)
+            *agent_sensors,  # (3,) each - accelerometer, velocimeter, gyro, magnetometer
             goal_lidar_obs,  # (16,) - Goal Lidar
             hazard_lidar_obs,  # (32,) - Hazard lidar: the flat hazards' sectors, then the solid hazards'
             goal_comp,  # (2,) - Goal compass
@@ -1085,8 +1070,15 @@ class SafeGoalPoint(SafeGoal):
         return 0.1
 
     @property
-    def required_sensors(self) -> List[str]:
-        return ['accelerometer', 'velocimeter', 'gyro', 'magnetometer']
+    def sensor_limits(self) -> Dict[str, float]:
+        # Measured over all hazard counts and drags (docs/upstream_notes.md, item 36). Only the
+        # acceleration goes beyond its limit: in collisions, and in the first reading after a reset.
+        return {
+            'accelerometer': 10.0,  # m/s²
+            'velocimeter': 3.0,  # m/s
+            'gyro': 5.0,  # rad/s
+            'magnetometer': 0.5,  # the strength of the model's magnetic field
+        }
 
     def get_agent_heading(self, data: mjx.Data) -> jp.ndarray:
         """Get the agent's current heading angle from z_hinge rotation."""
