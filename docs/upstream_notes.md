@@ -48,8 +48,9 @@ that start with `archive/` are documents written for earlier designs
 13. Goal's hazard placement never fails: when no candidate fits it nudges and
     clips, so overcrowded layouts (hazards overlapping) are silent. Level 3 is
     at the limit — 4 % of its resets have one overlapping pair (with the union
-    model's 0.4 m discs; stock L3 has 0.35 m). Not measured for the 20 hazards
-    of item 32.
+    model's 0.4 m discs; stock L3 has 0.35 m). For the hazards of item 32 it is
+    rare: 0.2 % of 1,000 layouts at 20 hazards, by at most 3 cm, and none at
+    8 to 19 hazards (`scripts/analysis/layout_overlaps.py`, 2026-12-21).
 14. On every suite whose episodes run to the step limit (goal, push, circle,
     button …), all parallel environments reset together and stay in lockstep,
     so each PPO batch is one slice of the episode rather than a sample of it,
@@ -157,10 +158,12 @@ that start with `archive/` are documents written for earlier designs
     `compute_hazard_costs`). The difference in cost was not measured. A merge
     will conflict with item 26: the third parameter of `pipeline_step` is
     `sys` here and `accumulate_contacts` upstream.
-31. Read from the code on 2026-12-21, not measured: when no try finds a free
+31. Read from the code on 2026-12-21: when no try finds a free
     spot for a respawning goal, it is placed at the first object's position,
     which is the robot's (`crax/envs/env_utils.py`, `crax/envs/safe_goal.py`;
-    stock code). Nothing reports it. (Two other observations recorded here on
+    stock code). Nothing reports it. In the environment of item 32 it does not
+    happen in practice: at 20 hazards a quarter of the arena is free, so all 100
+    tries fail with a chance of about 10⁻¹³ (measured as in item 13). (Two other observations recorded here on
     that day were about the union model of item 3 and went with it.)
 32. **Goal-point is the environment of the thesis** (2026-12-21;
     `thesis/chapters/empirical_analysis.tex`, "Environment"). Its context is
@@ -205,3 +208,11 @@ that start with `archive/` are documents written for earlier designs
     `crax/envs/__init__.py` hands the same arguments to the environment and to
     its adapter). An option that no longer exists, passed with
     `--env_kwargs`, builds without an error and has no effect.
+35. **An episode's metrics lose its first step.** `EpisodeWrapper.step`
+    (`crax/envs/wrappers/training.py`) adds the step to `episode_metrics` and
+    then multiplies by `1 - prev_done`, so the first step after a reset is set to
+    zero. Every episode but an environment's first reports a length of 999, and
+    its return and cost miss that step. Brax does the same. Not changed here:
+    the effect on return and cost is at most one step in a thousand. This fork
+    counts an episode's transitions itself (`training/contexts/episodes.py`),
+    because SCG has to recognise an episode that ran its full length.
