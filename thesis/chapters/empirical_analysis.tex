@@ -32,7 +32,7 @@ Every result table and figure in Sections~\ref{section:rq1} to~\ref{section:rq4}
         SQ2.1 & How do \uniform{} sampling, \plr{}, and \scg{} compare for \Ftwo{}, during training and for the final policy? & T1, T3, T5 & E1, E2 \\
         SQ2.2 & How do \uniform{} sampling, \plr{}, and \scg{} compare for \Fthree{}, during training and for the final policy? & T2, T4, T6 & E1, E2 \\
         SQ2.3 & How does \Fthree{} under \plr{} and under \scg{} compare with \Ftwo{} under the same curriculum? & T1 to T6 & E1 \\
-        SQ2.4 & Does a curriculum raise the multiplier variation of \Fthree{} more than that of \Ftwo{}, and is the multiplier variation related to the excess violation during training? & T1 to T6 & E1, E2 \\
+        SQ2.4 & Does a curriculum raise the multiplier variation of \Fthree{} more than that of \Ftwo{}? & T1 to T6 & logs \\
         \midrule
         \multicolumn{4}{@{}l}{\textbf{RQ3: Generalization to held-out contexts} (Section~\ref{section:rq3})} \\
         SQ3.1 & How do \Ftwo{} and \Fthree{} compare on each kind of held-out context, for each training distribution? & T1 to T8 & E1 \\
@@ -43,7 +43,7 @@ Every result table and figure in Sections~\ref{section:rq1} to~\ref{section:rq4}
         RQ4 & Do context-blind policies (\Fthree{}) exhibit greater robustness to dynamics mismatch? & T1, T2 & E4 \\
         \bottomrule
     \end{tabularx}
-    \caption[Subquestions and mapping to training runs and evaluations]{Subquestions of RQ1 to RQ3 (and RQ4 directly), mapped to the training configurations of Table~\ref{tab:training-runs} and evaluations of Table~\ref{tab:evaluation-data}. In SQ1.2 and SQ1.3, a ``wrong context input'' refers to fixed or per-dimension perturbed context estimates ($\hat{x} \neq x$). SQ2.4 also uses the per-round multiplier logs from every run. For RQ4, E4 tests non-stationary mismatch (including its $\sigma = 0$ constant-drag baseline), while stationary mismatch is covered by SQ1.2 and SQ1.3.}
+    \caption[Subquestions and mapping to training runs and evaluations]{Subquestions of RQ1 to RQ3 (and RQ4 directly), mapped to the training configurations of Table~\ref{tab:training-runs} and evaluations of Table~\ref{tab:evaluation-data}. In SQ1.2 and SQ1.3, a ``wrong context input'' refers to fixed or per-dimension perturbed context estimates ($\hat{x} \neq x$). SQ2.4 uses the per-round multiplier logs from every run. For RQ4, E4 tests non-stationary mismatch (including its $\sigma = 0$ constant-drag baseline), while stationary mismatch is covered by SQ1.2 and SQ1.3.}
     \label{tab:mapping}
 \end{table}
 
@@ -244,7 +244,7 @@ Because $\lambda_k$ is logged on $\Gtrain$ after every round, $S(\lambda)$ requi
 
 Every configuration runs across 12 independent seeds. Each measure is computed per run first and aggregated across seeds via the \textbf{interquartile mean} (the mean of the six middle sorted values, ranks 4 to 9) with a 95\% percentile bootstrap interval from 10,000 resamples \citep{agarwal2021}. Intervals appear in brackets below estimates in tables and as bars or bands in figures, reflecting estimator uncertainty rather than run-to-run spread. Within-run changes (wrong context input, changing drag) are computed per run before aggregation, whereas cross-configuration differences, ratios, and interactions resample each configuration's 12 runs independently (reporting $\operatorname{SR}$ differences in percentage points).
 
-A configuration \textbf{respects the constraints} on $\mathcal{G}$ if its 95\% across-run bootstrap interval for $\operatorname{SR}$ does not lie entirely below the reference value. Full decision rules (excluding zero for differences and Spearman correlations, and excluding one for ratios) appear in Appendix~\ref{appendix:protocol}. Because 12-run bootstrap intervals may under-cover \citep{agarwal2021}, every decision is reported alongside its interval.
+A configuration \textbf{respects the constraints} on $\mathcal{G}$ if its 95\% across-run bootstrap interval for $\operatorname{SR}$ does not lie entirely below the reference value. Full decision rules (excluding zero for differences, and excluding one for ratios) appear in Appendix~\ref{appendix:protocol}. Because 12-run bootstrap intervals may under-cover \citep{agarwal2021}, every decision is reported alongside its interval.
 
 \section{RQ1: Training contexts and context estimation error}\label{section:rq1}
 
@@ -347,7 +347,7 @@ Table~\ref{tab:sq1-2} gives the change of each measure against the true input, c
 
 \emph{How do automatic curricula (PLR and SCG) compare against uniform sampling in training efficiency, multiplier stability $S(\lambda)$, and per-context constraint satisfaction under \Ftwo{} versus \Fthree{}?}
 
-A curriculum trains on a distribution $q$ that differs from the target distribution $\mu$, and Chapter~\ref{chapter:problem_formulation} shows that this affects the two formulations differently. For a policy class that can change each context independently, the saddle points of \Ftwo{} do not depend on $q$, whereas those of \Fthree{} can move, because one shared policy couples all contexts (Section~\ref{section:curriculum-disturbance}). Shared network parameters can couple the contexts of \Ftwo{} as well, and moving saddle points need not make training unstable, so whether a curriculum suits one formulation better than the other has to be measured. SQ2.1 and SQ2.2 compare the three training distributions for each formulation separately, during training and for the final policy. SQ2.3 asks whether a curriculum helps or hurts \Fthree{} more than \Ftwo{}. SQ2.4 asks whether a curriculum makes the multipliers of \Fthree{} less stable than those of \Ftwo{}, and whether less stable multipliers go with more violation during training.
+A curriculum trains on a distribution $q$ that differs from the target distribution $\mu$, and Chapter~\ref{chapter:problem_formulation} shows that this affects the two formulations differently. For a policy class that can change each context independently, the saddle points of \Ftwo{} do not depend on $q$, whereas those of \Fthree{} can move, because one shared policy couples all contexts (Section~\ref{section:curriculum-disturbance}). Shared network parameters can couple the contexts of \Ftwo{} as well, and moving saddle points need not make training unstable, so whether a curriculum suits one formulation better than the other has to be measured. SQ2.1 and SQ2.2 compare the three training distributions for each formulation separately, during training and for the final policy. SQ2.3 asks whether a curriculum helps or hurts \Fthree{} more than \Ftwo{}. SQ2.4 asks whether a curriculum makes the multipliers of \Fthree{} less stable than those of \Ftwo{}.
 
 \FloatBarrier
 \subsection[SQ2.1: Curricula for \Ftwo{}]{How do \uniform{} sampling, \plr{} and \scg{} compare for \Ftwo{}, during training and for the final policy? (SQ2.1)}\label{section:sq2-1}
@@ -412,22 +412,22 @@ This subquestion uses the final policies of SQ2.1 and SQ2.2 (configurations T1 t
 \end{figure}
 
 \FloatBarrier
-\subsection[SQ2.4: Multiplier variation]{Does a curriculum raise the multiplier variation of \Fthree{} more than that of \Ftwo{}, and is the multiplier variation related to the excess violation during training? (SQ2.4)}\label{section:sq2-4}
+\subsection[SQ2.4: Multiplier variation]{Does a curriculum raise the multiplier variation of \Fthree{} more than that of \Ftwo{}? (SQ2.4)}\label{section:sq2-4}
 
-The multiplier variation $S(\lambda)$ of Equation~\eqref{eq:multiplier-variation} is computed for each of the 12 runs of the configurations T1 to T6 from the values of the multiplier network that the run logs after every round at the 178 training contexts; it needs no episodes. For a formulation F and a curriculum $c$, the \textbf{ratio of the multiplier variation} $\operatorname{Ratio}_S(\mathrm{F}, c)$ is the multiplier variation under $c$ divided by the multiplier variation under \uniform{} sampling. The two formulations are compared by the ratio of their ratios, $\operatorname{Ratio}_S(\text{\Fthree}, c) / \operatorname{Ratio}_S(\text{\Ftwo}, c)$. The \textbf{excess violation during training} of a run is the mean of its excess violation over the nine checkpoints from round 156 on. It is related to the multiplier variation of the run by Spearman's rank correlation over the 36 runs of each formulation and over the 12 runs of each configuration. Table~\ref{tab:sq2-4} gives the multiplier variation, the ratios and the correlations. Figure~\ref{fig:rq2-multipliers} shows the ratios and, for every run, the multiplier variation against the excess violation during training.
+The multiplier variation $S(\lambda)$ of Equation~\eqref{eq:multiplier-variation} is computed for each of the 12 runs of the configurations T1 to T6 from the values of the multiplier network that the run logs after every round at the 178 training contexts; it needs no episodes. For a formulation F and a curriculum $c$, the \textbf{ratio of the multiplier variation} $\operatorname{Ratio}_S(\mathrm{F}, c)$ is the multiplier variation under $c$ divided by the multiplier variation under \uniform{} sampling. The two formulations are compared by the ratio of their ratios, $\operatorname{Ratio}_S(\text{\Fthree}, c) / \operatorname{Ratio}_S(\text{\Ftwo}, c)$. Table~\ref{tab:sq2-4} gives the multiplier variation and its ratios. Figure~\ref{fig:rq2-multipliers} shows the ratios.
 
 \begin{table}[htbp]
     \centering
     \footnotesize
     \plannedtable{sq2_4.tex}
-    \caption[Mock-up: multiplier variation under curricula (SQ2.4)]{Mock-up from synthetic data. Top: multiplier variation $S(\lambda)$ over rounds 156 to 780 of \Ftwo{} (T1, T3, T5) and \Fthree{} (T2, T4, T6), and its ratios $\operatorname{Ratio}_S$. Bottom: Spearman's rank correlation between $S(\lambda)$ and the excess violation during training over the nine checkpoints from round 156 on. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets. A ratio is the ratio of two interquartile means; a correlation is computed over the runs of its row.}
+    \caption[Mock-up: multiplier variation under curricula (SQ2.4)]{Mock-up from synthetic data. Multiplier variation $S(\lambda)$ over rounds 156 to 780 of \Ftwo{} (T1, T3, T5) and \Fthree{} (T2, T4, T6), and its ratios $\operatorname{Ratio}_S$. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets. A ratio is the ratio of two interquartile means.}
     \label{tab:sq2-4}
 \end{table}
 
 \begin{figure}[htbp]
     \centering
-    \plannedfigure[0.85\linewidth]{rq2_multipliers.pdf}
-    \caption[Mock-up: multiplier variation under curricula (SQ2.4)]{Mock-up from synthetic data. Left: $\operatorname{Ratio}_S$ of each curriculum to \uniform{} sampling, for \Ftwo{} and \Fthree{}. A marker is the ratio of two interquartile means over 12 runs and its bar the 95\% bootstrap interval; a ratio of one means no change. Right: multiplier variation against excess violation during training (checkpoints from round 156 on); a point is one run of T1 to T6.}
+    \plannedfigure[0.58\linewidth]{rq2_multipliers.pdf}
+    \caption[Mock-up: multiplier variation under curricula (SQ2.4)]{Mock-up from synthetic data. $\operatorname{Ratio}_S$ of each curriculum to \uniform{} sampling, for \Ftwo{} and \Fthree{}. A marker is the ratio of two interquartile means over 12 runs and its bar the 95\% bootstrap interval; a ratio of one means no change.}
     \label{fig:rq2-multipliers}
 \end{figure}
 

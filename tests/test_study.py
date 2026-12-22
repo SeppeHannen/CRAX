@@ -19,7 +19,7 @@ from study.data import Evaluation, Study
 from study.figures import FIGURES
 from study.measures import Measure, measures, violated
 from study.report import write_report
-from study.statistics import estimate, estimate_of_difference, interquartile_mean, ranks, respects_constraints, spearman_correlation
+from study.statistics import estimate, estimate_of_difference, interquartile_mean, respects_constraints
 from study.synthetic import synthetic_study
 from study.tables import TABLES
 from study.tables.secondary import SECONDARY_TABLES
@@ -124,23 +124,6 @@ def test_the_estimate_of_a_difference_has_the_difference_of_the_interquartile_me
     generator = np.random.default_rng(2)
     first, second = generator.normal(10.0, 2.0, 12), generator.normal(7.0, 2.0, 12)
     assert estimate_of_difference(first, second).value == pytest.approx(float(interquartile_mean(first) - interquartile_mean(second)))
-
-
-def test_spearman_correlation_is_one_for_a_monotone_relation() -> None:
-    values = np.array([3.0, -1.0, 4.0, 1.5, 9.0, 2.0])
-    assert spearman_correlation(values, values ** 3) == pytest.approx(1.0)
-    assert spearman_correlation(values, -values) == pytest.approx(-1.0)
-
-
-def test_spearman_correlation_gives_tied_values_the_mean_of_their_ranks() -> None:
-    """The ranks 1, 2.5, 2.5, 4 against 1, 2, 3, 4: the covariance of the ranks is 4.5 and their sums of squares are
-    4.5 and 5, so the correlation is 4.5 / sqrt(22.5) = sqrt(0.9)."""
-    assert ranks(np.array([10.0, 20.0, 20.0, 30.0])).tolist() == [1.0, 2.5, 2.5, 4.0]
-    assert spearman_correlation(np.array([10.0, 20.0, 20.0, 30.0]), np.array([1.0, 2.0, 3.0, 4.0])) == pytest.approx(np.sqrt(0.9))
-
-
-def test_spearman_correlation_of_a_constant_is_not_a_number() -> None:
-    assert np.isnan(spearman_correlation(np.ones(4), np.array([1.0, 2.0, 3.0, 4.0])))
 
 
 def test_a_configuration_respects_the_constraints_unless_its_interval_lies_below_95_percent() -> None:

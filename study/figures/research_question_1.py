@@ -168,14 +168,14 @@ INPUT_PROFILES: tuple[tuple[str, tuple[str, ...], list[str], str], ...] = (
 
 
 def draw_rq1_context_input(study: Study) -> Figure:
-    """Figure (SQ1.2, SQ1.3): excess violation and return of F2 against its context input, with F3 as reference."""
+    """Figure (SQ1.2, SQ1.3): return and excess violation of F2 against its context input, with F3 as reference."""
     figure = new_figure(3.7)
     axes = figure.subplots(2, 3, width_ratios=[1.0, 1.0, 0.9], sharey="row")
     grey = DISTRIBUTION_COLOUR[TrainingDistribution.UNIFORM]
     blind_measures = final_measures(study, configuration_of(Formulation.F3, TrainingDistribution.UNIFORM))
     for column, (group, names, labels, axis_label) in enumerate(INPUT_PROFILES):
         per_input = [measures(input_evaluation(study, name), TRAINING_CONTEXTS) for name in names]
-        for row, measure in enumerate((Measure.EXCESS_VIOLATION, Measure.MEAN_RETURN)):
+        for row, measure in enumerate((Measure.MEAN_RETURN, Measure.EXCESS_VIOLATION)):
             axis = axes[row, column]
             reference = estimate(blind_measures[measure])
             axis.axhspan(reference.low, reference.high, color="#e3e3e3", linewidth=0.0, zorder=0)
@@ -190,11 +190,11 @@ def draw_rq1_context_input(study: Study) -> Figure:
             axis.grid(axis="y")
             if row == 1:
                 axis.set_xlabel(axis_label)
-    axes[0, 0].set_ylabel("excess violation")
-    axes[1, 0].set_ylabel("return (goals)")
-    start_at_zero(axes[0, 0], 0.25)
-    axes[1, 0].margins(y=0.2)
+    axes[0, 0].set_ylabel("return (goals)")
+    axes[1, 0].set_ylabel("excess violation")
+    axes[0, 0].margins(y=0.2)
+    start_at_zero(axes[1, 0], 0.25)
     handles = [Line2D([], [], color=grey, marker="s", markersize=5, linewidth=1.0, label="F2 with this input"),
                Line2D([], [], color=grey, linestyle=(0, (4, 2)), linewidth=1.0, label="F3 (no context input)")]
-    axes[0, 0].legend(handles=handles, loc="upper left", handlelength=2.4)
+    axes[1, 0].legend(handles=handles, loc="upper left", handlelength=2.4)
     return figure

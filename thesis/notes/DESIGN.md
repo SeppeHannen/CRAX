@@ -106,8 +106,7 @@ All evaluate stored policies with sampled actions, on the same layouts for all p
 - **Multiplier variation** S(λ): mean absolute change of the multiplier per round after round 156, averaged over the
   178 training contexts.
 - Final policies are reported for each kind of contexts separately. The ten evaluated checkpoints are shown as
-  training curves only. The one average over training is the excess violation during training in SQ2.4 (the nine
-  checkpoints from round 156 on).
+  training curves only.
 - Aggregation: every measure is computed for each run; a configuration is summarised by the interquartile mean over
   its 12 runs with a 95% percentile bootstrap interval. A difference between configurations is the difference of
   their interquartile means, with the runs of each configuration resampled independently. A change within a run
@@ -126,8 +125,7 @@ Wording as in the introduction and in Chapter 5. The map with tables and figures
 - SQ2.1 Uniform, PLR and SCG for F2, during training and for the final policy. T1, T3, T5 / E1, E2.
 - SQ2.2 The same for F3. T2, T4, T6 / E1, E2.
 - SQ2.3 F2 - F3 under Uniform, under PLR and under SCG (levels, no gains). T1 to T6 / E1.
-- SQ2.4 Multiplier variation: ratio to Uniform per formulation, ratio of the ratios, and its relation to the excess
-  violation during training. T1 to T6 / logs, E1, E2.
+- SQ2.4 Multiplier variation: ratio to Uniform per formulation and ratio of the ratios. T1 to T6 / logs.
 
 **RQ3, Generalization to held-out contexts**: "How do context conditioning and curriculum learning affect return
 and per-context constraint satisfaction on held-out contexts?" Everything is reported for each of the five kinds.

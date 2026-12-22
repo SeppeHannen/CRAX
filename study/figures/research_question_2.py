@@ -12,7 +12,7 @@ from study.configurations import (CONFIGURATIONS_ON_TRAINING_CONTEXTS, CURRICULA
 from study.data import Study
 from study.figures.style import (DISTRIBUTION_COLOUR, DISTRIBUTION_LINE, FORMULATION_MARKER, FORMULATION_OFFSET, INK, TEXT_WIDTH, distribution_handles,
                                  draw_measure_panels, formulation_handles, interval, new_figure)
-from study.quantities import curve_excess, curve_return, excess_after_warm_up, final_measures
+from study.quantities import curve_excess, curve_return, final_measures
 from study.statistics import Estimate, estimate, estimate_of_ratio
 
 # The two panels of a figure of training curves: the label of the value axis and the quantity [run, checkpoint].
@@ -27,8 +27,9 @@ def curve_estimates(values: np.ndarray) -> list[Estimate]:
 
 def curve_limits(study: Study) -> list[float]:
     """The upper y-limit of each curve measure, common to F2 and F3."""
-    return [1.08 * max(estimates.high
-                       for configuration in CONFIGURATIONS_ON_TRAINING_CONTEXTS for estimates in curve_estimates(measure(study, configuration)))
+    return [max(1.08 * max(estimates.high
+                           for configuration in CONFIGURATIONS_ON_TRAINING_CONTEXTS for estimates in curve_estimates(measure(study, configuration))),
+                0.25)
             for _, measure in CURVE_MEASURES]
 
 
@@ -77,9 +78,9 @@ def draw_rq2_measures(study: Study) -> Figure:
 
 
 def draw_rq2_multipliers(study: Study) -> Figure:
-    """Figure (SQ2.4): multiplier variation relative to Uniform sampling, and its relation to the excess violation during training."""
-    figure = new_figure(3.0, 0.85 * TEXT_WIDTH)
-    ratio, scatter = figure.subplots(1, 2, width_ratios=[0.8, 1.0])
+    """Figure (SQ2.4): multiplier variation relative to Uniform sampling."""
+    figure = new_figure(2.7, 0.58 * TEXT_WIDTH)
+    ratio = figure.subplots(1, 1)
     ratio.axhline(1.0, color=INK, linewidth=0.6)
     position, tick_positions, tick_labels = 0.0, [], []
     for formulation in FORMULATIONS:
@@ -96,16 +97,6 @@ def draw_rq2_multipliers(study: Study) -> Figure:
     ratio.margins(y=0.2)
     ratio.set_ylabel("S(λ) relative to Uniform")
     ratio.grid(axis="y")
-    for configuration in CONFIGURATIONS_ON_TRAINING_CONTEXTS:
-        colour = DISTRIBUTION_COLOUR[configuration.training_distribution]
-        scatter.plot(study.multiplier_variation[configuration], excess_after_warm_up(study, configuration), linestyle="none",
-                     marker=FORMULATION_MARKER[configuration.formulation], markersize=3.8,
-                     markerfacecolor=colour if configuration.formulation is Formulation.F2 else "white", markeredgecolor=colour, markeredgewidth=0.8)
-    scatter.set_xlabel("multiplier variation S(λ)")
-    scatter.set_ylabel("excess violation during training")
-    scatter.set_xlim(0.0, scatter.get_xlim()[1] * 1.05)
-    scatter.set_ylim(0.0, scatter.get_ylim()[1] * 1.05)
-    scatter.grid(True)
-    handles = formulation_handles() + distribution_handles(TRAINING_DISTRIBUTIONS)
-    figure.legend(handles=handles, loc="outside upper center", ncols=5, handlelength=2.0, columnspacing=1.4)
+    handles = formulation_handles() + distribution_handles(CURRICULA)
+    figure.legend(handles=handles, loc="outside upper center", ncols=4, handlelength=2.0, columnspacing=1.2)
     return figure

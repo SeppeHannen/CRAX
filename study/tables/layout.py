@@ -16,23 +16,24 @@ class OtherQuantity(enum.Enum):
     """A quantity that a table shows and that is not one of the four measures."""
     MULTIPLIER_VARIATION = "S"
     RATIO = "ratio"
-    CORRELATION = "correlation"
 
 
-# The number of decimals and the unit of every quantity that a table shows.
-NUMBER_FORMAT: dict[Measure | OtherQuantity, tuple[int, str]] = {
-    Measure.MEAN_RETURN: (2, ""), Measure.MEAN_COST: (2, ""), Measure.EXCESS_VIOLATION: (2, ""), Measure.CONSTRAINT_SATISFACTION_RATE: (1, r"\%"),
-    OtherQuantity.MULTIPLIER_VARIATION: (3, ""), OtherQuantity.RATIO: (2, ""), OtherQuantity.CORRELATION: (2, "")}
+# The number of decimals and the unit of every quantity that a table shows: (decimals, level unit, difference unit).
+NUMBER_FORMAT: dict[Measure | OtherQuantity, tuple[int, str, str]] = {
+    Measure.MEAN_RETURN: (2, "", ""), Measure.MEAN_COST: (2, "", ""), Measure.EXCESS_VIOLATION: (2, "", ""),
+    Measure.CONSTRAINT_SATISFACTION_RATE: (1, r"\%", r"\,pp"),
+    OtherQuantity.MULTIPLIER_VARIATION: (3, "", ""), OtherQuantity.RATIO: (2, "", "")}
 MEASURE_HEADS: dict[Measure, str] = {
     Measure.MEAN_RETURN: r"Mean return\\(goals)", Measure.MEAN_COST: r"Mean\\cost",
     Measure.CONSTRAINT_SATISFACTION_RATE: r"Constraint\\satisfaction rate", Measure.EXCESS_VIOLATION: r"Excess\\violation"}
 
 
-def format_number(value: float, kind: Measure | OtherQuantity, signed: bool = False) -> str:
+def format_number(value: float, kind: Measure | OtherQuantity, signed: bool = False, unit: str | None = None) -> str:
     """A number in the format of ``kind``; a negative number gets the minus sign $-$, a signed positive one a plus."""
-    decimals, unit = NUMBER_FORMAT[kind]
+    decimals, level_unit, difference_unit = NUMBER_FORMAT[kind]
+    suffix = (difference_unit if signed else level_unit) if unit is None else unit
     rounded = round(float(value), decimals) + 0.0  # + 0.0 turns -0.0 into 0.0
-    text = f"{abs(rounded):.{decimals}f}{unit}"
+    text = f"{abs(rounded):.{decimals}f}{suffix}"
     if rounded < 0.0:
         return "$-$" + text
     return "+" + text if signed and rounded > 0.0 else text
@@ -40,7 +41,11 @@ def format_number(value: float, kind: Measure | OtherQuantity, signed: bool = Fa
 
 def format_estimate(value: Estimate, kind: Measure | OtherQuantity, signed: bool = True) -> str:
     """An estimate with its 95% interval on a second line of the same cell. The only place of this format."""
-    bounds = f"[{format_number(value.low, kind)}, {format_number(value.high, kind)}]"
+    _, level_unit, difference_unit = NUMBER_FORMAT[kind]
+    if signed and difference_unit:
+        bounds = f"[{format_number(value.low, kind, unit='')}, {format_number(value.high, kind, unit='')}]{difference_unit}"
+    else:
+        bounds = f"[{format_number(value.low, kind, unit=level_unit)}, {format_number(value.high, kind, unit=level_unit)}]"
     return rf"\makecell{{{format_number(value.value, kind, signed)}\\{{}}{bounds}}}"
 
 

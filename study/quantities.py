@@ -11,8 +11,6 @@ from study.measures import EPISODES_PER_CHECKPOINT, Measure, excess_violation, m
 from study.statistics import Estimate, estimate_of_combination, estimate_of_difference
 from study.wrong_inputs import TRUE_INPUT
 
-FIRST_CHECKPOINT_AFTER_ROUND_156 = 1  # checkpoint 0 lies before 10^8 time steps
-
 
 def input_evaluation(study: Study, name: str) -> Evaluation:
     """F2 under Uniform sampling with the context input ``name`` (TRUE_INPUT or a key of WRONG_INPUTS)."""
@@ -34,11 +32,6 @@ def curve_excess(study: Study, configuration: TrainingConfiguration) -> np.ndarr
     """Excess violation on the training contexts at each checkpoint: [run, checkpoint]."""
     curve = study.curves[configuration]
     return excess_violation(curve.cost, curve.cost_spread, TRAINING_CONTEXTS, EPISODES_PER_CHECKPOINT)
-
-
-def excess_after_warm_up(study: Study, configuration: TrainingConfiguration) -> np.ndarray:
-    """Mean excess violation over the checkpoints from round 156 on: [run]."""
-    return curve_excess(study, configuration)[:, FIRST_CHECKPOINT_AFTER_ROUND_156:].mean(axis=1)
 
 
 def changing_drag_measures(study: Study, formulation: Formulation) -> dict[Measure, np.ndarray]:

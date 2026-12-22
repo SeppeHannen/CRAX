@@ -1,5 +1,5 @@
 """Statistics over the runs (Chapter 5, "Measures"): the interquartile mean with a percentile bootstrap interval,
-Spearman's rank correlation, and the rule by which a configuration respects the constraints."""
+and the rule by which a configuration respects the constraints."""
 from __future__ import annotations
 
 import dataclasses
@@ -64,28 +64,6 @@ def estimate_of_difference(first: np.ndarray, second: np.ndarray) -> Estimate:
 def estimate_of_ratio(first: np.ndarray, second: np.ndarray) -> Estimate:
     """Ratio of the interquartile means of two configurations."""
     return estimate_of_combination(np.divide, first, second)
-
-
-def ranks(values: np.ndarray) -> np.ndarray:
-    """Ranks from 1, with tied values given the mean of their ranks."""
-    order = np.argsort(values, kind="stable")
-    position = np.empty(values.size)
-    position[order] = np.arange(1, values.size + 1)
-    _, tie_group = np.unique(values, return_inverse=True)
-    return (np.bincount(tie_group, weights=position) / np.bincount(tie_group))[tie_group]
-
-
-def spearman_correlation(first: np.ndarray, second: np.ndarray) -> float:
-    """Spearman rank correlation: the Pearson correlation of the ranks (NaN if one variable is constant)."""
-    first_ranks, second_ranks = ranks(first) - (first.size + 1) / 2.0, ranks(second) - (second.size + 1) / 2.0
-    scale = np.sqrt((first_ranks ** 2).sum() * (second_ranks ** 2).sum())
-    return float((first_ranks * second_ranks).sum() / scale) if scale > 0.0 else float("nan")
-
-
-def estimate_of_spearman_correlation(first: np.ndarray, second: np.ndarray) -> Estimate:
-    """Spearman correlation of paired values per run, with a bootstrap interval that resamples the runs."""
-    resampled = np.array([spearman_correlation(first[indices], second[indices]) for indices in _resampled_runs(_generator_for(first, second), first.size)])
-    return _percentile_interval(spearman_correlation(first, second), resampled)
 
 
 def respects_constraints(satisfaction: np.ndarray, reference: float) -> bool:
