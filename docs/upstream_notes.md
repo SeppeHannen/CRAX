@@ -233,4 +233,6 @@ that start with `archive/` are documents written for earlier designs
     ±5 m/s² with spikes up to 153. The runs of the thesis pass
     `--normalize_observations false`; the option and its default are unchanged.
     Kidziński et al. (2018, arXiv:1804.00361, Section 8.1.3) report the same fault
-    with PPO and also replaced the statistics by constants.
+    with PPO and also replaced the statistics by constants. What it costs under
+    Uniform sampling, one seed: about 5% of the return on the training contexts
+    at a similar cost (`experiments/2026-12-22_sensor_scaling.md`).
