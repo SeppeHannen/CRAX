@@ -3,7 +3,7 @@
 Thin wrapper around the base PPO trainer with PID-based Lagrangian constraint handling.
 """
 
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import flax
 import jax
@@ -13,6 +13,7 @@ from crax import base
 from crax import envs
 from training import rounds
 from training import types
+from training.evaluation import EvaluationPopulations
 from training.agents.ppo import train as ppo_train
 from training.agents.ppo import networks as ppo_networks
 from training.agents.ppo_lag import losses as ppo_lag_losses
@@ -88,7 +89,7 @@ def train(
         init_cost_value_from: str = 'value',
         # per-round host hook and named evaluation distributions (see ppo.train)
         round_hook: Optional[rounds.RoundHook] = None,
-        evaluation_wrap_env_fns: Optional[Mapping[str, Callable[[Any], Any]]] = None,
+        evaluation_populations: Optional[EvaluationPopulations] = None,
 ):
     """PPO-PID Lagrange training."""
     per_step_safety_bound = safety_bound / episode_length if episode_length else safety_bound
@@ -169,4 +170,4 @@ def train(
         init_aux_state_fn=init_aux_state_fn,
         round_hook=round_hook,
         learning_signals_fn=learning_signals_fn,
-        evaluation_wrap_env_fns=evaluation_wrap_env_fns)
+        evaluation_populations=evaluation_populations)

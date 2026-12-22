@@ -35,7 +35,7 @@ import dataclasses
 import functools
 import pathlib
 import subprocess
-from typing import Any, Tuple
+from typing import Any, Dict, List, Tuple
 
 import jax
 import jax.numpy as jnp
@@ -93,16 +93,34 @@ class ContextOutcome:
 
 def fetch_latest_checkpoint(run: wandb.apis.public.Run, cache: pathlib.Path) -> pathlib.Path:
     """Download the run's latest ``checkpoints/<step>`` directory (once) and return it."""
-    files = [file for file in run.files(per_page=10_000) if file.name.startswith(f"{CHECKPOINTS_DIRECTORY}/")]
-    if not files:
+    return _fetch_checkpoint(run, sorted(_checkpoint_files(run))[-1], cache)
+
+
+def fetch_checkpoint(run: wandb.apis.public.Run, environment_steps: int, cache: pathlib.Path) -> pathlib.Path:
+    """Download the checkpoint the run wrote after ``environment_steps`` steps (once) and return its directory."""
+    return _fetch_checkpoint(run, checkpoint_module.step_directory_name(environment_steps), cache)
+
+
+def _checkpoint_files(run: wandb.apis.public.Run) -> Dict[str, List[wandb.apis.public.File]]:
+    """The run's checkpoint files by the name of their ``checkpoints/<step>`` directory."""
+    by_step: Dict[str, List[wandb.apis.public.File]] = {}
+    for file in run.files(per_page=10_000):
+        if file.name.startswith(f"{CHECKPOINTS_DIRECTORY}/"):
+            by_step.setdefault(file.name.split("/")[1], []).append(file)
+    if not by_step:
         raise FileNotFoundError(f"run {run.name} has no files under {CHECKPOINTS_DIRECTORY}/; was it trained with --store_model true?")
-    steps = sorted({file.name.split("/")[1] for file in files})
-    latest = steps[-1]
+    return by_step
+
+
+def _fetch_checkpoint(run: wandb.apis.public.Run, step: str, cache: pathlib.Path) -> pathlib.Path:
+    files = _checkpoint_files(run)
+    if step not in files:
+        raise FileNotFoundError(f"run {run.name} has no checkpoint {step}; it has {sorted(files)}")
     target = cache / run.id
-    for file in files:
-        if file.name.split("/")[1] == latest and not (target / file.name).exists():
+    for file in files[step]:
+        if not (target / file.name).exists():
             file.download(root=str(target), exist_ok=True)
-    return target / CHECKPOINTS_DIRECTORY / latest
+    return target / CHECKPOINTS_DIRECTORY / step
 
 
 def require_the_runs_policy_code(run_commit: str, repository: pathlib.Path) -> None:

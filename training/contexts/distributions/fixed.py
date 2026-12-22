@@ -1,5 +1,4 @@
-"""A point mass on one context: training on a single difficulty level, or the
-deployment target w when w is a single task."""
+"""A point mass on one context: training on a single difficulty level."""
 from __future__ import annotations
 
 import dataclasses

@@ -30,6 +30,7 @@ warp-lang==1.16.0
 # --- Training ([train] extra) ---
 optax>=0.2.0
 orbax-checkpoint
+scipy>=1.11.0  # the linear programs of SCG (training/contexts/transport.py)
 wandb>=0.19.0
 wandb-workspaces>=0.4.0  # saved W&B views (training/dashboard)
 imageio>=2.37.0

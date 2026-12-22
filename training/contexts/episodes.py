@@ -143,6 +143,6 @@ class EpisodeTracker:
             contexts=transitions.contexts[ends.slots, ends.times],
             returns=transitions.episode_return[ends.slots, ends.times],
             costs=transitions.episode_cost[ends.slots, ends.times],
-            lengths=transitions.episode_length[ends.slots, ends.times],
+            lengths=count,
             statistics=statistics,
         )

@@ -21,8 +21,19 @@ context and a *fresh* episode (new context, new layout) whenever it terminates.
 See ``docs/archive/design/`` for the constraints this design follows.
 """
 
+from training.contexts.cells import CellSet
 from training.contexts.distribution import ContextDistribution, DistributionParameters
-from training.contexts.distributions import AssignedContexts, FixedContext, PrioritizedLevelReplay, StagedContexts, UniformDistribution
+from training.contexts.distributions import (
+    AssignedContexts,
+    FixedContext,
+    PrioritizedLevelReplay,
+    PrioritizedLevelReplaySettings,
+    SafeCurriculum,
+    SafeCurriculumSettings,
+    SideBySideDistributions,
+    StagedContexts,
+    UniformDistribution,
+)
 from training.contexts.training_curriculum import training_curriculum_metrics
 from training.contexts.protocol import NO_PROTOCOL, TRAINING_REGION, Cell, EvaluationProtocol, HeldOutRegion
 from training.contexts.registry import (
@@ -41,11 +52,10 @@ from training.contexts.networks import make_contextual_ppo_networks
 from training.contexts.observation import CONTEXT_OBSERVATION_KEY, SENSORS_KEY, ContextObservationWrapper
 from training.contexts.setup import (
     DEFAULT_LEARNER,
-    DEPLOYMENT_EVALUATION,
     NO_DISTRIBUTION,
     TRAINING_EVALUATION,
-    UNIFORM_EVALUATION,
     ContextTrainingSetup,
+    CurriculumSettings,
     Evaluation,
     arm_label,
     context_training_setup,
@@ -53,8 +63,10 @@ from training.contexts.setup import (
     parse_distribution,
     run_name_fragment,
     spec_label,
+    training_distribution,
 )
 from training.contexts.space import Bounds, Context, Contexts, ContextSpace, ContextUnion, Dimension, box, scale_to_bounds, union
+from training.contexts.training_log import TRAINING_LOG_FILE, TrainingLog, TrainingLogRecorder
 from training.contexts.wrapper import (
     CONTEXT_KEY,
     ContextualAutoResetWrapper,
@@ -72,7 +84,6 @@ __all__ = [
     "CONTEXT_KEY",
     "CONTEXT_OBSERVATION_KEY",
     "DEFAULT_LEARNER",
-    "DEPLOYMENT_EVALUATION",
     "Evaluation",
     "Learner",
     "POLICY_CONTEXTS",
@@ -85,6 +96,7 @@ __all__ = [
     "TRAINING_REGION",
     "AssignedContexts",
     "Cell",
+    "CellSet",
     "EvaluationProtocol",
     "HeldOutRegion",
     "ContextUnion",
@@ -92,7 +104,6 @@ __all__ = [
     "NO_DISTRIBUTION",
     "SLOT_INDEX_KEY",
     "TRANSITION_CONTEXT_KEY",
-    "UNIFORM_EVALUATION",
     "Context",
     "ContextDistribution",
     "Bounds",
@@ -102,6 +113,7 @@ __all__ = [
     "Contexts",
     "ContextualAutoResetWrapper",
     "CompletedEpisodes",
+    "CurriculumSettings",
     "Dimension",
     "EpisodeStatistic",
     "EpisodeTracker",
@@ -110,9 +122,16 @@ __all__ = [
     "DistributionParameters",
     "MeanAbsolute",
     "PrioritizedLevelReplay",
+    "PrioritizedLevelReplaySettings",
     "RoundRollout",
+    "SafeCurriculum",
+    "SafeCurriculumSettings",
+    "SideBySideDistributions",
     "StagedContexts",
     "SuiteContexts",
+    "TRAINING_LOG_FILE",
+    "TrainingLog",
+    "TrainingLogRecorder",
     "Transitions",
     "UniformDistribution",
     "arm_label",
@@ -127,6 +146,7 @@ __all__ = [
     "make_wrap_env_fn",
     "parse_distribution",
     "training_curriculum_metrics",
+    "training_distribution",
     "registered_environments",
     "run_name_fragment",
     "scale_to_bounds",

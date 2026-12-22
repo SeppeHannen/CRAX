@@ -6,7 +6,7 @@ module and the environment reads its context". Both were built on
 ``safe_velocity_ant`` and are asserted here for every registered suite, on CPU,
 without a training run: the keys come from the same two producers the trainer
 uses — ``episode_metrics`` of the training wrapper stack (→ ``episodic/*``) and
-``acting.Evaluator`` on the evaluation stack (→ ``evaluation/<distribution>/*``).
+``acting.Evaluator`` on the evaluation stack (→ ``evaluation/<name>/*``).
 
 The second half is Safe Goal Point's own: its context (hazard count, drag), the
 hazards a reset puts in the arena, the fence, and the hazard lidar.
@@ -74,28 +74,28 @@ def _logged_keys(env_name: str) -> List[str]:
     def zero_policy(_params):  # the context stacks observe {sensors, context}
         return lambda observation, key: (jnp.zeros((observation[C.SENSORS_KEY].shape[0], env.action_size)), {})
 
-    # One evaluator per target a run would be scored on under any of the suite's protocols, each
-    # on its own evaluation stack -- the targets come from the same function `context_training_setup` uses.
+    # Every set of contexts a run is tested on under any of the suite's protocols, by name; they
+    # come from the same function `context_training_setup` uses.
     suite = C.suite_contexts(env_name)
-    deployment_spec = f"level:{max(get_supported_levels(env_name))}"
     evaluations = {
         evaluation.name: evaluation
         for protocol in (suite.protocol(C.NO_PROTOCOL), *suite.protocols)
-        for evaluation in C.evaluations_for(suite, protocol, deployment_spec=deployment_spec, total_rounds=1)
+        for evaluation in C.evaluations_for(protocol)
     }
-    for evaluation in evaluations.values():
-        evaluation_env = C.wrap_for_context_evaluation(env, evaluation.distribution, episode_length=EPISODE_LENGTH)
-        evaluator = Evaluator(evaluation_env, zero_policy, num_eval_envs=NUM_SLOTS, episode_length=EPISODE_LENGTH,
-                              action_repeat=1, key=jax.random.PRNGKey(1), cost_tail=CostTail(budget=25.0))
-        keys += [_evaluation_metric_name(key, evaluation.name) for key in evaluator.run_evaluation(None, training_metrics={})]
+    side_by_side = C.SideBySideDistributions(suite.space, tuple(evaluation.distribution for evaluation in evaluations.values()))
+    evaluator = Evaluator(C.wrap_for_context_evaluation(env, side_by_side, episode_length=EPISODE_LENGTH), zero_policy,
+                          num_eval_envs=NUM_SLOTS * len(evaluations), episode_length=EPISODE_LENGTH, action_repeat=1,
+                          key=jax.random.PRNGKey(1), cost_tail=CostTail(budget=25.0), num_populations=len(evaluations))
+    for name, (metrics, _) in zip(evaluations, evaluator.run_evaluation_by_population(None, training_metrics={})):
+        keys += [_evaluation_metric_name(key, name) for key in metrics]
     return keys
 
 
 @pytest.mark.parametrize("env_name", SUITES_UNDER_UNIFORM)
 def test_every_key_the_suite_logs_is_registered(env_name):
     keys = _logged_keys(env_name)
-    assert "episodic/cost" in keys and f"evaluation/{C.DEPLOYMENT_EVALUATION}/episode_reward" in keys
-    assert f"evaluation/{C.DEPLOYMENT_EVALUATION}/episode_cost_over_4x_budget" in keys
+    assert "episodic/cost" in keys and f"evaluation/{C.TRAINING_EVALUATION}/episode_reward" in keys
+    assert f"evaluation/{C.TRAINING_EVALUATION}/episode_cost_over_4x_budget" in keys
     unregistered = []
     for key in keys:
         try:

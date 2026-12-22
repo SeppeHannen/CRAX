@@ -63,16 +63,18 @@ def main():
 
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
         # Context-distribution training (docs/archive/design): per-slot contexts, one
-        # compiled call per round, evaluation on w and Uniform(Ω). None when off.
+        # compiled call per round, tests on the training contexts and the held-out regions. None when off.
         context_setup = contexts.context_training_setup(
             env_name,
             config.context_distribution,
-            config.deployment_distribution,
             learner,
+            curriculum_settings=contexts.CurriculumSettings.from_flags(config),
             protocol_name=config.evaluation_protocol,
             reference=config.reference,
             environment_overrides=environment_overrides,
+            arm_variant=config.arm_variant,
             num_timesteps=int(config.num_timesteps),
+            num_evals=config.num_evals,
             num_envs=config.num_envs,
             batch_size=config.batch_size,
             unroll_length=config.unroll_length,
@@ -200,8 +202,9 @@ def main():
         train_fn_base = get_algorithm_train_fn(alg_name)
         train_kwargs = filter_kwargs_for_fn(train_fn_base, cfg)
 
+        training_log = context_setup.training_log_recorder() if context_setup is not None else None
         if context_setup is not None:
-            context_kwargs = context_setup.train_kwargs()
+            context_kwargs = context_setup.train_kwargs(training_log)
             if config.record_episodes > 0:
                 # Under the run directory, so W&B uploads the records with the run's files.
                 context_kwargs["episode_recorder"] = EpisodeRecorder(
@@ -252,6 +255,8 @@ def main():
         )
         print("Training finished.")
         performance_tracker.finish()
+        if training_log is not None:
+            hand_to_run(training_log.log().save(Path(wandb.run.dir)))
 
         if not config.skip_rollout:
             print(f"\nPerforming rollout evaluation...")

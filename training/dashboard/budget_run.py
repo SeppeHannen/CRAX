@@ -64,7 +64,7 @@ def create_budget_run(entity: str, project: str, group: str, facts: RunFacts) ->
         resume="never",
     )
     costs = _cost_keys(facts)
-    for step in (0, facts.num_timesteps):
+    for step in (0, facts.environment_steps_of_run):
         run.log({**costs, X_AXIS: step}, step=step)
     url = run.url
     run.finish()

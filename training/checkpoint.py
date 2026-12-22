@@ -149,7 +149,7 @@ def save(
     if not path.is_absolute():
         from pathlib import Path as StdPath
         path = epath.Path(StdPath(path).resolve())
-    ckpt_path = path / f'{step:012d}'
+    ckpt_path = path / step_directory_name(step)
     logging.info('saving checkpoint to %s', ckpt_path.as_posix())
 
     if not ckpt_path.exists():
@@ -199,8 +199,13 @@ def load_learner_state(path: Union[str, epath.Path], like: Any) -> Any:
     return ocp.PyTreeCheckpointer().restore(directory, ocp.args.PyTreeRestore(item=like, restore_args=restore_args))
 
 
+def step_directory_name(step: int) -> str:
+    """The name of the directory that holds the checkpoint written after ``step`` environment steps."""
+    return f'{step:012d}'
+
+
 def _step_directory(path: Union[str, epath.Path], step: int) -> epath.Path:
-    return _absolute(path) / f'{step:012d}'
+    return _absolute(path) / step_directory_name(step)
 
 
 def _absolute(path: Union[str, epath.Path]) -> epath.Path:

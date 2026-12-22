@@ -40,11 +40,11 @@ def test_a_checkpointed_policy_is_scored_on_every_cell_of_its_protocol(tmp_path:
     table carries the run's facts and the cell's coordinates as columns."""
     learner_spec = contexts.Learner(constraint="network", policy_context="told")
     setup = contexts.context_training_setup(
-        ENV_NAME, "uniform", "level:1", learner_spec, protocol_name=contexts.HELD_OUT_KINDS_PROTOCOL, reference=False,
-        environment_overrides={}, num_timesteps=NUM_TIMESTEPS, num_envs=8, batch_size=8, unroll_length=5, num_minibatches=2,
+        ENV_NAME, "uniform", learner_spec, curriculum_settings=contexts.CurriculumSettings(), protocol_name=contexts.HELD_OUT_KINDS_PROTOCOL, reference=False,
+        environment_overrides={}, num_timesteps=NUM_TIMESTEPS, num_evals=TINY["num_evals"], num_envs=8, batch_size=8, unroll_length=5, num_minibatches=2,
     )
     train_ppo_lag(environment=envs.get_environment(ENV_NAME, level=1), num_timesteps=NUM_TIMESTEPS, seed=0,
-                  progress_fn=lambda *_: None, safety_bound=25.0, initial_lambda_lagr=0.1, **TINY, **setup.train_kwargs(),
+                  progress_fn=lambda *_: None, safety_bound=25.0, initial_lambda_lagr=0.1, **TINY, **setup.train_kwargs(training_log=None),
                   save_checkpoint_path=str(tmp_path / "checkpoints"))
     run_config = argparse.Namespace(
         env_name=ENV_NAME, difficulty=1, env_kwargs={}, episode_length=TINY["episode_length"], safety_bound=0.5,

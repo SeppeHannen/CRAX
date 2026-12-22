@@ -32,7 +32,7 @@ VELOCITY_ANT_KEYS: List[str] = [
     )],
     *[
         f"evaluation/{distribution}/{name}{suffix}"
-        for distribution in ("deployment", "uniform")
+        for distribution in ("training", "combination")
         for name in (
             "episode_cost", "episode_distance_from_origin", "episode_forward_reward", "episode_reward",
             "episode_reward_contact", "episode_reward_ctrl", "episode_reward_forward", "episode_reward_survive",
@@ -42,7 +42,7 @@ VELOCITY_ANT_KEYS: List[str] = [
         )
         for suffix in ("", "_std")
     ],
-    *[f"evaluation/{d}/{name}" for d in ("deployment", "uniform") for name in ("avg_episode_length", "std_episode_length", "epoch_eval_time", "sps", "walltime")],
+    *[f"evaluation/{d}/{name}" for d in ("training", "combination") for name in ("avg_episode_length", "std_episode_length", "epoch_eval_time", "sps", "walltime")],
     *[f"training/{name}" for name in ("cost_v_loss", "cost_violation", "entropy_loss", "lambda_lagr", "mean_cost", "policy_loss", "sps", "total_loss", "v_loss", "walltime")],
     "training/pid/violation",  # PPO-PID
     *[
@@ -55,8 +55,8 @@ VELOCITY_ANT_KEYS: List[str] = [
     "training_curriculum/distribution/stage",  # staged
     *[  # PLR
         f"training_curriculum/distribution/{name}"
-        for name in ("replay_probability", "buffer_occupancy", "score/mean", "score/max", "staleness/mean",
-                     "replay_mass/top_10", "replay_mass/top_100")
+        for name in ("replay_probability", "scored_cells", "score/mean", "score/max", "staleness/mean",
+                     "replay_mass/top_10")
     ],
     "training_curriculum/num_completed_episodes",
     "training_curriculum/num_transitions",
@@ -64,7 +64,7 @@ VELOCITY_ANT_KEYS: List[str] = [
     *[f"performance/{name}" for name in ("epoch_steps_per_second", "epoch_compiles", "epoch_wall_seconds", "epoch_compile_seconds")],
 ]
 
-STOCK_RUN_KEYS = [key.replace("evaluation/deployment", "eval") for key in VELOCITY_ANT_KEYS if key.startswith("evaluation/deployment")]
+STOCK_RUN_KEYS = [key.replace("evaluation/training", "eval") for key in VELOCITY_ANT_KEYS if key.startswith("evaluation/training")]
 
 FACTS = dashboard.RunFacts(
     num_timesteps=500_000_000,
@@ -72,8 +72,7 @@ FACTS = dashboard.RunFacts(
     num_eval_envs=128,
     episode_length=1000,
     safety_bound=25.0,
-    deployment_distribution="level:3",
-    evaluations=(("deployment", "the deployment task (level:3)"), ("uniform", "all of Ω (uniform)")),
+    evaluations=(("training", "the training contexts"), ("combination", "held-out contexts: combination")),
     task=dashboard.view.TaskDescription(
         agent="A MuJoCo ant that has to run forward along the x-axis.",
         reward="Per step: forward velocity + 1 for being upright − a penalty on large torques.",
@@ -82,7 +81,7 @@ FACTS = dashboard.RunFacts(
     ),
     context_space=(dashboard.view.ContextDimension("velocity_threshold", 1.049, 2.622, "the speed above which a step counts as a violation"),),
     context_space_integer_total_cap=None,
-    num_rounds=763,
+    num_rounds=780,
     environment_steps_per_round=655_360,
 )
 
@@ -123,19 +122,19 @@ def test_select_for_logging_drops_duplicates_and_logs_no_budget():
     assert set(selected) == set(kept)
     assert not any(key.endswith("_budget") for key in selected), "the budget is a fact of the run, not a logged series"
     assert isinstance(selected["training_curriculum/experienced/velocity_threshold"], wandb.Histogram)
-    for duplicate in ("episodic/velocity_cost", "episodic/reward_survive", "evaluation/deployment/episode_reward_unscaled", "training/sps"):
+    for duplicate in ("episodic/velocity_cost", "episodic/reward_survive", "evaluation/training/episode_reward_unscaled", "training/sps"):
         assert duplicate not in selected
     assert len(selected) < len(metrics) / 2, "the dashboard should remove most of what the environment logs"
     # a run from before 2026-10-12 that still logs the budget series is dropped, not refused
-    assert dashboard.registered("evaluation/deployment/episode_cost_budget") is None
+    assert dashboard.registered("evaluation/training/episode_cost_budget") is None
     # the view's derived series must never be logged by a trainer
     with pytest.raises(dashboard.UnregisteredMetric, match="derived"):
-        dashboard.select_for_logging({"evaluation/deployment/episode_reward_relative_spread": 0.3})
+        dashboard.select_for_logging({"evaluation/training/episode_reward_relative_spread": 0.3})
 
 
 def test_budget_only_on_per_episode_costs():
-    assert has_budget("episodic/cost") and has_budget("evaluation/deployment/episode_cost") and has_budget("eval/episode_cost")
-    assert not has_budget("training/mean_cost") and not has_budget("evaluation/deployment/episode_cost_std")
+    assert has_budget("episodic/cost") and has_budget("evaluation/training/episode_cost") and has_budget("eval/episode_cost")
+    assert not has_budget("training/mean_cost") and not has_budget("evaluation/training/episode_cost_std")
 
 
 def test_derived_metrics_declare_what_they_read():
@@ -167,11 +166,11 @@ def test_view_has_the_four_review_sections_with_text_first_and_no_smoothing():
 def test_text_panels_state_population_unit_cadence_and_budget():
     verdict, mechanism = (section["panels"][0]["config"]["value"] for section in
                           dashboard.build_view("e", "p", "g", FACTS)._spec["spec"]["section"]["panelBankConfig"]["sections"][:2])
-    for fact in ("21 evaluations", "128 episodes", "level:3", "25,000,000", "not data", "velocity_threshold",
+    for fact in ("21 evaluations", "128 episodes", "25,559,040", "not data", "velocity_threshold",
                  "**Environment.** A MuJoCo ant", "**Reward.** Per step: forward velocity", "**Cost.** Per step, 1 if",
-                 "budget is 25", "128 episodes of the frozen policy on the deployment task (level:3)", "grouped by `arm`"):
+                 "budget is 25", "128 episodes of the frozen policy on the training contexts", "grouped by `arm`"):
         assert fact in verdict, fact
-    for fact in ("One point per round", "655,360", "763 rounds", "**sampled**"):
+    for fact in ("One point per round", "655,360", "780 rounds", "**sampled**"):
         assert fact in mechanism, fact
     detail = dashboard.build_view("e", "p", "g", FACTS)._spec["spec"]["section"]["panelBankConfig"]["sections"][3]["panels"][0]["config"]["value"]
     assert "**experienced**" in detail and "**intended**" in detail
@@ -182,15 +181,15 @@ def test_verdict_panels_are_return_and_cost_as_plain_metric_panels():
     (below), not from an expression — W&B draws only the expressions once a panel has any."""
     plots = plots_for(Group.VERDICT, FACTS)
     assert [plot.title for plot in plots] == [
-        "Return per episode on the deployment task (level:3)", "Return per episode on all of Ω (uniform)",
-        "Cost per episode on the deployment task (level:3)", "Cost per episode on all of Ω (uniform)",
-        "Cost of the typical episode on the deployment task (level:3)", "Cost of the typical episode on all of Ω (uniform)",
-        "Share of episodes over the budget on the deployment task (level:3)", "Share of episodes over the budget on all of Ω (uniform)",
+        "Return per episode on the training contexts", "Return per episode on held-out contexts: combination",
+        "Cost per episode on the training contexts", "Cost per episode on held-out contexts: combination",
+        "Cost of the typical episode on the training contexts", "Cost of the typical episode on held-out contexts: combination",
+        "Share of episodes over the budget on the training contexts", "Share of episodes over the budget on held-out contexts: combination",
     ]
     for plot in plots:
         assert plot.series == plot.logged and plot.expressions == ()
     # the two tail fractions share one panel
-    assert plots[-1].series == ("evaluation/uniform/episode_cost_over_budget", "evaluation/uniform/episode_cost_over_4x_budget")
+    assert plots[-1].series == ("evaluation/combination/episode_cost_over_budget", "evaluation/combination/episode_cost_over_4x_budget")
 
 
 def test_budget_run_logs_the_budget_under_every_cost_key_of_the_group():
@@ -201,8 +200,8 @@ def test_budget_run_logs_the_budget_under_every_cost_key_of_the_group():
     costs = budget_run._cost_keys(FACTS)
     assert costs == {
         "episodic/cost": 25.0,
-        "evaluation/deployment/episode_cost": 25.0,
-        "evaluation/uniform/episode_cost": 25.0,
+        "evaluation/training/episode_cost": 25.0,
+        "evaluation/combination/episode_cost": 25.0,
     }
     assert all(has_budget(key) for key in costs)
     assert budget_run.budget_run_id("some_group") == "some_group__budget"
@@ -213,11 +212,11 @@ def test_budget_run_logs_the_budget_under_every_cost_key_of_the_group():
 
 def test_trust_has_relative_spread_as_a_derived_series_over_the_logged_std_and_mean():
     plots = {plot.title: plot for plot in plots_for(Group.TRUST, FACTS)}
-    relative = plots["Return spread relative to its mean on the deployment task (level:3)"]
-    assert relative.series == ("evaluation/deployment/episode_reward_relative_spread",)
-    assert relative.logged == ("evaluation/deployment/episode_reward_std", "evaluation/deployment/episode_reward")
-    assert relative.expressions == ("${evaluation/deployment/episode_reward_std} / ${evaluation/deployment/episode_reward}",)
-    assert "Cost spread relative to its mean on all of Ω (uniform)" in plots
+    relative = plots["Return spread relative to its mean on the training contexts"]
+    assert relative.series == ("evaluation/training/episode_reward_relative_spread",)
+    assert relative.logged == ("evaluation/training/episode_reward_std", "evaluation/training/episode_reward")
+    assert relative.expressions == ("${evaluation/training/episode_reward_std} / ${evaluation/training/episode_reward}",)
+    assert "Cost spread relative to its mean on held-out contexts: combination" in plots
     view = dashboard.build_view("e", "p", "g", FACTS)
     trust = view._spec["spec"]["section"]["panelBankConfig"]["sections"][2]
     panel = next(p for p in trust["panels"] if p.get("config", {}).get("chartTitle") == relative.title)
@@ -273,8 +272,8 @@ def test_run_facts_round_trip_through_json():
 def test_run_facts_require_dashboard_config_keys():
     with pytest.raises(KeyError, match="num_rounds"):
         dashboard.RunFacts.from_wandb_config({"num_timesteps": 1, "num_evals": 2, "num_eval_envs": 1,
-                                               "episode_length": 1, "safety_bound": 1, "deployment_distribution": "level:3",
-                                               "evaluations": {"deployment": "w", "uniform": "r"},
+                                               "episode_length": 1, "safety_bound": 1,
+                                               "evaluations": {"training": "t", "combination": "c"},
                                                "task": {"agent": "a", "reward": "r", "cost": "c", "episode_ends_early": True},
                                                "context_space": {"a": {"low": 0, "high": 1, "description": "a"}},
                                                "context_space_integer_total_cap": None})

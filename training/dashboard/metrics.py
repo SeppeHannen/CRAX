@@ -111,7 +111,7 @@ class Metric:
         return bool(self.expression)
 
     def key(self, **fills: str) -> str:
-        """The concrete key for one suite/evaluation, e.g. ``key(evaluation="evaluation/deployment")``."""
+        """The concrete key for one suite/evaluation, e.g. ``key(evaluation="evaluation/training")``."""
         return self.fill(self.pattern, **fills)
 
     @staticmethod
@@ -202,21 +202,26 @@ KEPT: Tuple[Metric, ...] = (
            "distribution (intended, q); the three differ only when episode length depends on the context or at a switch."),
     Metric("training_curriculum/distribution/stage", "Stage of the staged curriculum", "stage index", Group.MECHANISM,
            "which stage of a staged curriculum the round sampled from."),
-    Metric("training_curriculum/distribution/replay_probability", "PLR: probability of replaying a buffered context", "probability", Group.MECHANISM,
-           "the probability that a new episode replays a context from the buffer rather than drawing a fresh one from "
-           "Uniform(Ω); the method's constant p, 0 only while the buffer is empty."),
-    Metric("training_curriculum/distribution/score/mean", "PLR: mean score in the buffer", "mean |reward advantage|", Group.MECHANISM,
-           "mean over the buffer's contexts of their score (the mean |reward advantage| when each was last trained on). "
-           "Falls as the critic fits the buffered contexts.", panel="PLR: scores in the buffer"),
-    Metric("training_curriculum/distribution/score/max", "PLR: highest score in the buffer", "mean |reward advantage|", Group.MECHANISM,
-           "the highest score in the buffer — the context replay favours most.", panel="PLR: scores in the buffer"),
-    Metric("training_curriculum/distribution/replay_mass/top_10", "top 10 rows", "share of replay probability", Group.MECHANISM,
-           "the share of the replay distribution on its 10 most-replayed contexts (of 1000). How concentrated the "
-           "curriculum is — the heatmaps over one dimension of Ω cannot show this. 0.01 would be uniform over the buffer.",
-           panel="PLR: concentration of the replay distribution"),
-    Metric("training_curriculum/distribution/replay_mass/top_100", "top 100 rows", "share of replay probability", Group.MECHANISM,
-           "the share of the replay distribution on its 100 most-replayed contexts. 0.1 would be uniform over the buffer.",
-           panel="PLR: concentration of the replay distribution"),
+    Metric("training_curriculum/distribution/replay_probability", "PLR: probability of replaying a scored cell", "probability", Group.MECHANISM,
+           "the probability that a new episode replays a scored cell rather than drawing one of the training cells uniformly; "
+           "the method's constant p, 0 only before the first episode has ended."),
+    Metric("training_curriculum/distribution/phase", "SCG: phase", "phase (1, 2 or 3)", Group.MECHANISM,
+           "1 = the curriculum looks for cheap episodes, 2 = for episodes with a high return, 3 = it moves toward all "
+           "training contexts alike, over the cells estimated to meet its return and cost thresholds."),
+    Metric("training_curriculum/distribution/distance_to_target", "SCG: distance to the target distribution", "W₂, scaled contexts", Group.MECHANISM,
+           "the 2-Wasserstein distance between the training distribution and the uniform one over the training cells. 0 = trains on all of them alike."),
+    Metric("training_curriculum/distribution/feasible_cells", "SCG: cells estimated to meet both thresholds", "fraction of cells", Group.MECHANISM,
+           "the fraction of the training cells whose estimated return is at least the return threshold and whose estimated cost "
+           "is at most the curriculum's cost threshold.", panel="SCG: cells"),
+    Metric("training_curriculum/distribution/sampled_cells", "SCG: cells trained on", "fraction of cells", Group.MECHANISM,
+           "the fraction of the training cells with a probability above 0. A cell without one is not trained on in the round.", panel="SCG: cells"),
+    Metric("training_curriculum/distribution/score/mean", "PLR: mean score of the cells", "mean |reward advantage|", Group.MECHANISM,
+           "mean over the scored cells of their score (the mean |reward advantage| of the cell's episodes in the last round in "
+           "which one ended). Falls as the critic learns the cells.", panel="PLR: scores of the cells"),
+    Metric("training_curriculum/distribution/score/max", "PLR: highest score of a cell", "mean |reward advantage|", Group.MECHANISM,
+           "the highest score of any cell — the cell replay favours most.", panel="PLR: scores of the cells"),
+    Metric("training_curriculum/distribution/replay_mass/top_10", "PLR: concentration of the replay distribution", "share of replay probability", Group.MECHANISM,
+           "the share of the replay distribution on its 10 most replayed cells. Uniform over the thesis's 178 training cells would be 0.06."),
     Metric("training/lambda_lagr", "Lagrange multiplier λ", "λ", Group.MECHANISM,
            "the multiplier on the cost advantage after the round's update, by the agent's own rule (PPO-Lagrange: an integrator; "
            "PPO-PID: a PID controller). It grows while the batch's cost per step exceeds the budget per step and shrinks otherwise. "
@@ -275,11 +280,17 @@ KEPT: Tuple[Metric, ...] = (
            "the same for the training episodes completed in the round."),
     Metric("training_curriculum/num_completed_episodes", "Completed training episodes per round", "episodes", Group.TRUST,
            "how many training episodes ended in the round — the sample size behind *sampled*."),
-    Metric("training_curriculum/distribution/buffer_occupancy", "PLR: buffer occupancy", "fraction of rows filled", Group.TRUST,
-           "the fraction of the buffer that holds a context. Fills over the first rounds."),
-    Metric("training_curriculum/distribution/staleness/mean", "PLR: mean age of the buffer's scores", "rounds", Group.TRUST,
-           "mean over the buffer of how many rounds ago each context's score was set. High = the buffer holds "
-           "contexts that are rarely replayed, so their scores describe an old policy."),
+    Metric("training_curriculum/distribution/scored_cells", "PLR: cells with a score", "fraction of cells", Group.TRUST,
+           "the fraction of the training cells in which an episode has ended, so that they can be replayed. Reaches 1 within the first rounds."),
+    Metric("training_curriculum/distribution/success_buffer", "SCG: success buffer in use", "fraction of rows", Group.TRUST,
+           "how full the buffer of successful episodes is, from which the curriculum builds its source distribution."),
+    Metric("training_curriculum/distribution/step", "SCG: how the distribution was chosen", "0, 1, 2 or 3", Group.TRUST,
+           "0 = unchanged (no episode to go by), 1 = the nearest distribution to the target that meets the thresholds and the "
+           "distance bound, 2 = no distribution meets both, so the successful contexts were moved to the nearest cells that meet "
+           "the thresholds, 3 = no cell meets the thresholds, so the successful contexts themselves."),
+    Metric("training_curriculum/distribution/staleness/mean", "PLR: mean age of the cells' scores", "rounds", Group.TRUST,
+           "mean over the scored cells of how many rounds ago the score was set. High = many cells are rarely "
+           "trained on, so their scores describe an old policy."),
     Metric("performance/epoch_steps_per_second", "Throughput", "environment steps per second", Group.TRUST,
            "environment steps of the round divided by its wall-clock, from the performance tracker."),
     Metric("performance/epoch_compiles", "Substantial compiles per round", "compiled programs ≥ 1 s", Group.TRUST,

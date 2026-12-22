@@ -113,8 +113,8 @@ class _CheckpointedRun:
 
 def _train_and_checkpoint(checkpoints: pathlib.Path, learner: contexts.Learner) -> _CheckpointedRun:
     """Train a tiny run under ``learner`` whose checkpoints go to ``checkpoints``."""
-    setup = contexts.context_training_setup(ENV_NAME, "uniform", "level:3", learner, protocol_name=contexts.NO_PROTOCOL, reference=False, environment_overrides={}, num_timesteps=NUM_TIMESTEPS,
-                                            num_envs=8, batch_size=8, unroll_length=5, num_minibatches=2)
+    setup = contexts.context_training_setup(ENV_NAME, "uniform", learner, curriculum_settings=contexts.CurriculumSettings(), protocol_name=contexts.NO_PROTOCOL, reference=False, environment_overrides={}, num_timesteps=NUM_TIMESTEPS,
+                                            num_evals=TINY["num_evals"], num_envs=8, batch_size=8, unroll_length=5, num_minibatches=2)
     save_learner_state = checkpoint_module.save_learner_state
     learner_state_at: Dict[int, Dict[str, Any]] = {}  # by the environment step of its checkpoint
 
@@ -124,7 +124,7 @@ def _train_and_checkpoint(checkpoints: pathlib.Path, learner: contexts.Learner) 
 
     with mock.patch.object(checkpoint_module, "save_learner_state", save_and_keep_learner_state):
         train_ppo_lag(environment=envs.get_environment(ENV_NAME, level=1, backend="mjx"), num_timesteps=NUM_TIMESTEPS, seed=0,
-                      progress_fn=lambda *_: None, safety_bound=25.0, initial_lambda_lagr=0.1, **TINY, **setup.train_kwargs(),
+                      progress_fn=lambda *_: None, safety_bound=25.0, initial_lambda_lagr=0.1, **TINY, **setup.train_kwargs(training_log=None),
                       save_checkpoint_path=str(checkpoints))
     config = argparse.Namespace(
         env_name=ENV_NAME, difficulty=1, env_kwargs={"backend": "mjx"}, episode_length=TINY["episode_length"],

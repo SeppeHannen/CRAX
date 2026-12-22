@@ -4,7 +4,7 @@ Thin wrapper around the base PPO trainer with Lagrangian constraint handling.
 See: https://arxiv.org/pdf/1707.06347.pdf
 """
 
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import jax
 import jax.numpy as jnp
@@ -13,7 +13,7 @@ from crax import base
 from crax import envs
 from training import rounds
 from training import types
-from training.evaluation import CostTail, EpisodeRecorder, LearnerViewFunction
+from training.evaluation import CostTail, EpisodeRecorder, EvaluationPopulations, LearnerViewFunction
 from training.agents.ppo_lag import losses as ppo_lag_losses
 from training.agents.ppo_lag.constraint import LagrangeConstraint, ScalarConstraint
 from training.agents.ppo import networks as ppo_networks
@@ -97,7 +97,7 @@ def train(
         init_cost_value_from: str = 'value',
         # per-round host hook and named evaluation distributions (see ppo.train)
         round_hook: Optional[rounds.RoundHook] = None,
-        evaluation_wrap_env_fns: Optional[Mapping[str, Callable[[Any], Any]]] = None,
+        evaluation_populations: Optional[EvaluationPopulations] = None,
         # episode records of the evaluations (see ppo.train)
         episode_recorder: Optional[EpisodeRecorder] = None,
 ):
@@ -280,7 +280,7 @@ def train(
         init_aux_state_fn=init_aux_state_fn,
         round_hook=round_hook,
         learning_signals_fn=learning_signals_fn,
-        evaluation_wrap_env_fns=evaluation_wrap_env_fns,
+        evaluation_populations=evaluation_populations,
         learner_view_fn=learner_view_fn,
         episode_recorder=episode_recorder,
         cost_tail=CostTail(budget=safety_bound),

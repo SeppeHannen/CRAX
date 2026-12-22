@@ -72,6 +72,7 @@ from typing import Callable, Optional
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from crax.envs.base import Env, State, Wrapper
 from crax.envs.wrappers.training import EpisodeWrapper, VmapWrapper
 
@@ -282,6 +283,14 @@ def current_contexts(state: State) -> Contexts:
     return state.info[CONTEXT_KEY]
 
 
+def running_contexts_by_slot(state: State) -> np.ndarray:
+    """``[num_slots, D]`` on the host: the context of the episode running in each slot, in the
+    order of the slots' own labels, which is the order of a round's ``Transitions``."""
+    contexts = np.asarray(current_contexts(state))
+    by_slot = np.argsort(np.asarray(state.info[SLOT_INDEX_KEY]).reshape(-1), kind="stable")
+    return contexts.reshape(-1, contexts.shape[-1])[by_slot]
+
+
 def _wrap_with_contexts(
     env: Env,
     distribution: ContextDistribution,
@@ -346,6 +355,6 @@ def make_wrap_env_fn(distribution: ContextDistribution) -> Callable[..., Wrapper
 
 
 def make_evaluation_wrap_env_fn(distribution: ContextDistribution) -> Callable[..., Wrapper]:
-    """An evaluation ``wrap_env_fn`` for ``train(evaluation_wrap_env_fns={name: ...})``; the
+    """An evaluation ``wrap_env_fn`` for ``train(evaluation_populations=...)``; the
     stacks differ in nothing but the distribution and the phase spread."""
     return functools.partial(wrap_for_context_evaluation, distribution=distribution)

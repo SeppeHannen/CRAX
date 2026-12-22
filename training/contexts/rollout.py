@@ -49,7 +49,6 @@ class Transitions:
     episode_done: np.ndarray  # [S, L]  True where an episode ended
     episode_return: np.ndarray  # [S, L]  total reward of the episode ending there (else partial sum)
     episode_cost: np.ndarray  # [S, L]
-    episode_length: np.ndarray  # [S, L]
     signals: Mapping[Signal, np.ndarray]  # [S, L] each  the learner's signals at that transition, pre-update critics
 
     @classmethod
@@ -75,13 +74,12 @@ class Transitions:
             episode_done=per_slot(recorded["episode_done"]).astype(bool),
             episode_return=per_slot(metrics["sum_reward"]),
             episode_cost=per_slot(metrics["cost"]),
-            episode_length=per_slot(metrics["length"]),
             signals={Signal(signal): per_slot(values) for signal, values in learning_signals.items()},
         )
 
     def __post_init__(self) -> None:
         shape = self.contexts.shape[:2]
-        for name in ("episode_done", "episode_return", "episode_cost", "episode_length"):
+        for name in ("episode_done", "episode_return", "episode_cost"):
             if getattr(self, name).shape != shape:
                 raise ValueError(f"Transitions.{name} has shape {getattr(self, name).shape}, expected {shape}")
         for signal, values in self.signals.items():
@@ -125,7 +123,7 @@ class CompletedEpisodes:
     contexts: np.ndarray  # [N, D]
     returns: np.ndarray  # [N]  undiscounted episodic return
     costs: np.ndarray  # [N]  undiscounted episodic cost
-    lengths: np.ndarray  # [N]  steps from the episode's first observed transition to its last
+    lengths: np.ndarray  # [N]  the number of its transitions; less than an episode's length for a slot's first one, which starts part-way
     statistics: Mapping[EpisodeStatistic, np.ndarray]  # [N] each  the requested statistics over all of the episode's transitions
 
     def __post_init__(self) -> None:

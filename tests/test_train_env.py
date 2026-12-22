@@ -26,7 +26,7 @@ GOAL_POINT = "safe_goal_point"
 NUMBER_OF_SENSORS = 78
 TINY_RUN = (
     "--env_name", GOAL_POINT, "--alg", "ppo_lag",
-    "--context_distribution", "uniform", "--deployment_distribution", "level:1",
+    "--context_distribution", "uniform",
     "--constraint", "network", "--initial_lambda_lagr", "0.1",
     "--num_envs", "8", "--batch_size", "8", "--num_minibatches", "2", "--unroll_length", "5", "--num_updates_per_batch", "1",
     "--num_timesteps", "160", "--num_evals", "2", "--num_eval_envs", "4", "--episode_length", "20",
@@ -35,14 +35,13 @@ TINY_RUN = (
 
 
 # The thesis's formulations with a per-context constraint, F2 (the policy is told its context) and F3
-# (it is not), without a protocol and under the protocol of the thesis, which adds an evaluation
-# target for the training contexts and one per held-out region (the five kinds and the held-out
-# contexts of no kind) to the deployment task and the protocol's contexts; and a reference run.
+# (it is not), without a protocol and under the protocol of the thesis, which adds a test on each
+# of the five kinds of held-out contexts to the one on the training contexts; and a reference run.
 @pytest.mark.parametrize("policy_context, protocol_name, reference, targets, run_name_fragment", [
-    ("told", contexts.NO_PROTOCOL, False, 2, "_ctx_uniform_network_told_ppo_lag_"),
-    ("told", contexts.HELD_OUT_KINDS_PROTOCOL, False, 9, "_ctx_uniform_network_told_ppo_lag_"),
-    ("blind", contexts.HELD_OUT_KINDS_PROTOCOL, False, 9, "_ctx_uniform_network_blind_ppo_lag_"),
-    ("blind", contexts.HELD_OUT_KINDS_PROTOCOL, True, 9, "_ctx_uniform_network_blind_reference_ppo_lag_"),
+    ("told", contexts.NO_PROTOCOL, False, 1, "_ctx_uniform_network_told_ppo_lag_"),
+    ("told", contexts.HELD_OUT_KINDS_PROTOCOL, False, 6, "_ctx_uniform_network_told_ppo_lag_"),
+    ("blind", contexts.HELD_OUT_KINDS_PROTOCOL, False, 6, "_ctx_uniform_network_blind_ppo_lag_"),
+    ("blind", contexts.HELD_OUT_KINDS_PROTOCOL, True, 6, "_ctx_uniform_network_blind_reference_ppo_lag_"),
 ])
 def test_the_entry_point_runs_a_tiny_context_run_and_leaves_records_and_a_whole_learner_checkpoint(
     tmp_path: pathlib.Path, policy_context: str, protocol_name: str, reference: bool, targets: int, run_name_fragment: str
@@ -67,13 +66,11 @@ def test_the_entry_point_runs_a_tiny_context_run_and_leaves_records_and_a_whole_
     assert len(records) == 2 * targets * 2, f"2 episodes x {targets} evaluation targets x 2 evaluations"
     # every episode recorded on a region of the protocol ran in a context of that region
     protocol = contexts.suite_contexts(GOAL_POINT).protocol(protocol_name)
-    regions = {contexts.TRAINING_REGION: protocol.training, **{region.name: region.space for region in protocol.held_out}}
-    evaluation_names = {record.evaluation_name for record in records}
-    assert evaluation_names == {"deployment", "uniform", *(regions if protocol.held_out else ())}
+    regions = {contexts.TRAINING_REGION: protocol.training,
+               **{region.name: region.space for region in protocol.held_out if region.name != "other"}}
+    assert {record.evaluation_name for record in records} == set(regions)
     for record in records:
-        if record.evaluation_name in regions:
-            assert bool(regions[record.evaluation_name].contains(record.context[None])[0]), (record.evaluation_name, record.context)
-        assert bool(protocol.contexts.contains(record.context[None])[0]), record.context
+        assert bool(regions[record.evaluation_name].contains(record.context[None])[0]), (record.evaluation_name, record.context)
     assert all(record.observation.shape[1] == NUMBER_OF_SENSORS for record in records), "the record holds the sensors the arm observed"
     assert all(run_name_fragment in record.run_name for record in records), records[0].run_name
 
@@ -82,10 +79,17 @@ def test_the_entry_point_runs_a_tiny_context_run_and_leaves_records_and_a_whole_
     assert (steps[-1] / checkpoint.LEARNER_STATE_DIRECTORY).is_dir(), "the checkpoint holds the policy only"
     assert len(checkpoint.load(steps[-1])) == 3, "(normaliser, policy, value)"
 
+    # the training log: under a protocol, one row for each of the two rounds
+    training_log = files / contexts.TRAINING_LOG_FILE
+    assert training_log.exists() == bool(protocol.held_out)
+    if protocol.held_out:
+        log = contexts.TrainingLog.load(training_log)
+        assert log.multipliers.shape == (2, 178) and log.episodes_started.shape == (2, 420 if reference else 178)
+
     # W&B uploads only the files it is handed; an offline run's transaction log names exactly those
     # (verified: a file written into the run directory but not handed does not appear). The vision
     # smoke of 2026-10-17 finished with every record on disk and none in W&B.
     handed = next(files.parent.glob("*.wandb")).read_bytes()
-    for path in sorted((files / RECORDS_DIRECTORY).iterdir()):
+    for path in (*sorted((files / RECORDS_DIRECTORY).iterdir()), *([training_log] if protocol.held_out else ())):
         assert path.name.encode() in handed, f"{path.name} was written but not handed to the run"
     assert f"{steps[-1].name}/{checkpoint.LEARNER_STATE_DIRECTORY}/".encode() in handed, "the learner state was not handed to the run"

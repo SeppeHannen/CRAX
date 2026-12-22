@@ -46,6 +46,7 @@ dependencies = [
 train = [
     "optax",
     "orbax-checkpoint",
+    "scipy",
     "wandb",
     "wandb-workspaces",
     "imageio[ffmpeg]",

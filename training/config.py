@@ -12,6 +12,8 @@ import argparse
 import json
 from typing import Any, Dict
 
+from training.contexts.distributions import PrioritizedLevelReplaySettings, SafeCurriculumSettings
+
 
 def _json_type(s):
     if s is None or isinstance(s, dict):
@@ -107,30 +109,44 @@ def add_shared_training_args(parser: argparse.ArgumentParser) -> argparse.Argume
     # --- Context distributions (training/contexts; docs/archive/design) ---
     # With a training distribution other than 'none', every parallel slot gets
     # its own context per episode, one compiled call is one training round, and
-    # the policy is evaluated on the deployment distribution w and on Uniform(Ω).
-    # Spec grammar (both flags): 'uniform' | 'level:<n>' | 'staged:<n>,<n>,...' | 'plr' | 'plr:<signal>'
+    # the policy is tested during training on the protocol's training contexts and held-out regions.
+    # Spec grammar: 'uniform' | 'level:<n>' | 'staged:<n>,<n>,...' | 'plr' | 'plr:<signal>' | 'scg'
     parser.add_argument("--context_distribution", type=str, default="none",
                         help="Distribution the student trains on. 'none' (default) = stock CRAX at --difficulty. "
                              "'uniform' = Uniform(Ω); 'level:3' = that difficulty level only; "
                              "'staged:1,2,3' = manual curriculum, equal split of the rounds; "
-                             "'plr' = Prioritized Level Replay scored by the reward critic's error; 'plr:cost' / "
+                             "'plr' = Prioritized Level Replay over the cells of --evaluation_protocol, scored by the reward critic's error; 'plr:cost' / "
                              "'plr:lagrangian' = scored by the cost critic's error / by the error of the Lagrangian "
-                             "objective A_r - λ A_c the policy loss optimises (docs/archive/design/prioritized_level_replay.md).")
-    parser.add_argument("--deployment_distribution", type=str, default="level:3",
-                        help="Distribution w the policy is for; evaluated on it (evaluation/deployment/*) next to "
-                             "the protocol's contexts, uniformly (evaluation/uniform/*). Same grammar as "
-                             "--context_distribution; it may name contexts the evaluation protocol holds out of training.")
+                             "objective A_r - λ A_c the policy loss optimises; "
+                             "'scg' = Safe Curriculum Generation over the same cells, starting on those without hazards.")
+    plr_defaults = PrioritizedLevelReplaySettings()
+    parser.add_argument("--plr_replay_probability", type=float, default=plr_defaults.replay_probability,
+                        help="PLR: the probability p that a new episode replays a scored cell instead of drawing a cell uniformly.")
+    parser.add_argument("--plr_temperature", type=float, default=plr_defaults.temperature,
+                        help="PLR: the temperature β; a cell is weighed by the rank of its score to the power -1/β.")
+    parser.add_argument("--plr_staleness_coefficient", type=float, default=plr_defaults.staleness_coefficient,
+                        help="PLR: the staleness coefficient ρ, the weight of staleness against score in the replay distribution.")
+    parser.add_argument("--scg_distance_bound", type=float, default=None,
+                        help="SCG: the largest W2 distance ε between the training distribution and the contexts of successful episodes, "
+                             "with every coordinate of the context space scaled to [0, 1]. Required with 'scg'.")
+    parser.add_argument("--scg_return_threshold", type=float, default=None,
+                        help="SCG: the return ζ, in goals per episode, that a context's estimated return must reach. Required with 'scg'.")
+    parser.add_argument("--scg_cost_threshold", type=float, default=SafeCurriculumSettings.cost_threshold,
+                        help="SCG: the curriculum's cost threshold, which a context's estimated cost may not exceed. Not the learner's cost threshold (--safety_bound).")
     parser.add_argument("--evaluation_protocol", type=str, default="none",
                         help="Which contexts are held out of training to test the policy on. "
                              "'none' (default) = train on all of Ω. "
                              "A suite's named protocol ('held_out_kinds' on safe_goal_point: the training contexts and the kinds of held-out contexts of the thesis): "
                              "the training distribution samples only the protocol's training contexts, and the policy "
-                             "is also evaluated on them (evaluation/training/*) and on each held-out region "
-                             "(evaluation/<region>/*).")
+                             "is tested on them (evaluation/training/*) and on the kinds of held-out contexts "
+                             "(evaluation/<region>/*), --num_eval_envs episodes each, all in one rollout.")
     parser.add_argument("--reference", action="store_true",
                         help="With --evaluation_protocol: train on all of the protocol's contexts, held-out regions "
                              "included. The reference run shows what return and cost were achievable on the "
                              "held-out regions; it is evaluated exactly as the run it is the reference for.")
+    parser.add_argument("--arm_variant", type=str, default="",
+                        help="Words added to the name of the run's arm, for runs of one group that differ in something the "
+                             "name does not say, such as a tuned hyperparameter ('multiplier_rate=3').")
     # The learner of a context run (docs/archive/design/contextual_learner.md). The critics
     # see the context in every context run; these two switches say how the constraint
     # is held and whether the policy sees the context. Both need --context_distribution.

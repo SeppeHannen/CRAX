@@ -28,7 +28,7 @@ GOAL_POINT = "safe_goal_point"
 NUM_SLOTS = 8
 EPISODE_LENGTH = 25
 # The sizes of a run that is set up and never trained.
-SMALLEST_RUN: Dict[str, int] = dict(num_timesteps=10, num_envs=1, batch_size=1, unroll_length=1, num_minibatches=1)
+SMALLEST_RUN: Dict[str, int] = dict(num_timesteps=10, num_evals=0, num_envs=1, batch_size=1, unroll_length=1, num_minibatches=1)
 
 REWARD, COST, LAGRANGIAN = Signal.REWARD_ADVANTAGE, Signal.COST_ADVANTAGE, Signal.LAGRANGIAN_ADVANTAGE
 MEAN_ABSOLUTE = {signal: C.EpisodeStatistic(signal, C.MeanAbsolute()) for signal in Signal}
@@ -61,7 +61,6 @@ def round_rollout(
         episode_done=done,
         episode_return=np.zeros((num_slots, steps), np.float32),
         episode_cost=np.zeros((num_slots, steps), np.float32),
-        episode_length=np.full((num_slots, steps), float(steps), np.float32),
         signals={signal: per_step(values) for signal, values in per_slot_signals.items()},
     )
     tracker = C.EpisodeTracker(num_slots, distribution.required_statistics)
@@ -313,8 +312,8 @@ def cells_within(space: C.ContextSpace, region: C.ContextSpace) -> np.ndarray:
 def training_distribution(training_spec: str, reference: bool) -> C.ContextDistribution:
     """The training distribution of a run of Safe Goal Point under the thesis's protocol, as the entry point builds it."""
     setup = C.context_training_setup(
-        GOAL_POINT, training_spec, "level:1", C.Learner(constraint="network", policy_context="told"),
-        protocol_name=C.HELD_OUT_KINDS_PROTOCOL, reference=reference, environment_overrides={}, **SMALLEST_RUN,
+        GOAL_POINT, training_spec, C.Learner(constraint="network", policy_context="told"),
+        curriculum_settings=C.CurriculumSettings(), protocol_name=C.HELD_OUT_KINDS_PROTOCOL, reference=reference, environment_overrides={}, **SMALLEST_RUN,
     )
     return setup.distribution
 
@@ -397,16 +396,28 @@ def test_a_training_distribution_under_the_protocol_draws_training_contexts_only
     assert np.all(np.abs(draws[training_cells] - DRAWS_PER_CELL) < DRAWS_TOLERANCE), draws[training_cells]
 
 
-def test_plr_under_the_protocol_replays_training_contexts_only() -> None:
-    """What PLR replays it drew before, so with a filled buffer too every context is a training context."""
-    plr = training_distribution("plr", reference=False)
-    drawn = np.asarray(plr.sample(plr.initialise(), jax.random.PRNGKey(0), 64), np.float32)
-    parameters = plr.update(plr.initialise(), round_rollout(drawn, signals(np.arange(64.0)), plr, round_index=0))
-    contexts = np.asarray(plr.sample(parameters, jax.random.PRNGKey(1), 20_000), np.float32)
-    in_buffer = _buffer_rows(parameters)
-    replayed = np.asarray([row.tobytes() in in_buffer for row in contexts])
-    assert 0.4 < replayed.mean() < 0.6, "half of the contexts are replayed; if not, the check below is of fresh draws only"
-    assert draws_per_cell(plr.space, contexts)[~context_space.TRAINING_CONTEXTS].sum() == 0, "a held-out context was drawn"
+def test_a_cell_set_draws_fresh_contexts_within_the_chosen_cells_and_finds_the_cell_of_a_context(goal_point: C.SuiteContexts) -> None:
+    protocol = goal_point.protocol(C.HELD_OUT_KINDS_PROTOCOL)
+    cells = C.CellSet(protocol.training, protocol.cells_within(protocol.training))
+    assert cells.size == 178 and np.array_equal(cells.cell_of(cells.evaluation_contexts), np.arange(178))
+
+    chosen = np.zeros(178, np.float32)
+    chosen[[3, 100]] = 0.25, 0.75
+    contexts = np.asarray(cells.sample(jnp.asarray(chosen), jax.random.PRNGKey(0), 4_000))
+    counts = cells.count(contexts)
+    assert set(np.flatnonzero(counts)) == {3, 100} and counts[3] / 4_000 == pytest.approx(0.25, abs=0.03)
+    drag = np.asarray(goal_point.space.component(contexts, "drag"))[cells.cell_of(contexts) == 100]
+    low = float(goal_point.space.component(cells.evaluation_contexts, "drag")[100]) - BAND_WIDTH / 2
+    quarters, _ = np.histogram(drag, bins=np.linspace(low, low + BAND_WIDTH, 5))
+    np.testing.assert_allclose(quarters / drag.size, 0.25, atol=0.04)  # uniform within the band, not its midpoint
+
+    held_out = np.asarray(goal_point.level(1))[None]
+    with pytest.raises(ValueError, match="outside the cells"):
+        cells.cell_of(held_out)
+    with pytest.raises(ValueError, match="fill their region"):
+        C.CellSet(protocol.training, cells.cells[:-1])
+    with pytest.raises(ValueError, match="holds one"):
+        C.CellSet(goal_point.space, goal_point.protocol(C.NO_PROTOCOL).cells)
 
 
 def test_a_reference_run_trains_on_all_420_cells_alike(goal_point: C.SuiteContexts) -> None:
@@ -444,7 +455,7 @@ def test_a_protocol_is_a_partition_of_its_contexts_and_that_is_checked(goal_poin
     lies within one region, and the cells leave no context unscored."""
     space = goal_point.space
     totals = space.with_integer_total
-    region = lambda name, low, high: C.HeldOutRegion(name, totals(low, high), label="")
+    region = lambda name, low, high: C.HeldOutRegion(name, totals(low, high), label="", tested_during_training=True)
     whole = (C.Cell((), space),)
     make = lambda training, *held_out, cells=whole: C.EvaluationProtocol("probe", contexts=space, training=training, held_out=held_out, cells=cells)
     per_total = tuple(C.Cell((("hazard_count", float(n)),), totals(n, n)) for n in range(21))
@@ -552,6 +563,48 @@ def test_evaluation_episodes_start_at_step_zero_and_are_summed_whole(suite, env)
     assert np.all(reported_length >= steps_run) and np.any(reported_length > steps_run)
 
 
+def test_one_rollout_tests_the_policy_on_several_sets_of_contexts_each_reported_by_itself(suite):
+    """The evaluations a run performs while it trains share one rollout: every set of contexts has
+    an equal block of the environments, in the order of the distributions, and its metrics and
+    recorded episodes come from its own block only."""
+    from training.acting import Evaluator
+    from training.evaluation import CostTail, EvaluationRecording
+
+    env = envs.get_environment(suite.env_name, level=1, backend="mjx")  # the backend whose episodes can be recorded
+    levels = (1, 3)
+    side_by_side = C.SideBySideDistributions(suite.space, tuple(C.FixedContext(suite.space, suite.level(level)) for level in levels))
+    contexts = np.asarray(side_by_side.sample(side_by_side.initialise(), jax.random.PRNGKey(0), 6))
+    np.testing.assert_allclose(contexts, np.repeat(np.stack([suite.level(level) for level in levels]), 3, axis=0))
+    with pytest.raises(ValueError, match="divided equally"):
+        side_by_side.sample(side_by_side.initialise(), jax.random.PRNGKey(0), 5)
+
+    def zero_policy(_params):
+        return lambda observation, key: (jnp.zeros((observation[C.SENSORS_KEY].shape[0], env.action_size)), {})
+
+    evaluator = Evaluator(
+        C.wrap_for_context_evaluation(env, side_by_side, episode_length=EPISODE_LENGTH), zero_policy,
+        num_eval_envs=6, episode_length=EPISODE_LENGTH, action_repeat=1, key=jax.random.PRNGKey(1),
+        recording=EvaluationRecording(2, (C.TRANSITION_CONTEXT_KEY,)), cost_tail=CostTail(budget=0.5), num_populations=2,
+    )
+    results = evaluator.run_evaluation_by_population(None, training_metrics={}, aggregate_episodes=False)
+    assert len(results) == 2
+    for level, (metrics, recorded) in zip(levels, results):
+        own_context = np.asarray(suite.level(level))
+        assert metrics["eval/episode_velocity_threshold"].shape == (3,), "three episodes in each block"
+        recorded_contexts = np.asarray(recorded.extras["state_extras"][C.TRANSITION_CONTEXT_KEY])
+        assert recorded_contexts.shape == (EPISODE_LENGTH, 2, 1), "the first two episodes of the block"
+        np.testing.assert_allclose(recorded_contexts, np.broadcast_to(own_context, recorded_contexts.shape))
+        cost = np.asarray(metrics["eval/episode_cost"])
+        assert metrics["eval/episode_cost_over_budget"] == pytest.approx(np.mean(cost > 0.5)), "the tail of this block's costs only"
+    assert not np.allclose(results[0][0]["eval/episode_velocity_threshold"], results[1][0]["eval/episode_velocity_threshold"])
+
+    with pytest.raises(ValueError, match="divided equally"):
+        Evaluator(env, zero_policy, num_eval_envs=5, episode_length=EPISODE_LENGTH, action_repeat=1, key=jax.random.PRNGKey(1), num_populations=2)
+    with pytest.raises(ValueError, match="cannot record 4"):
+        Evaluator(env, zero_policy, num_eval_envs=6, episode_length=EPISODE_LENGTH, action_repeat=1, key=jax.random.PRNGKey(1),
+                  recording=EvaluationRecording(4, ()), num_populations=2)
+
+
 def test_fixed_context_holds_across_resets(suite, env):
     reset, step = build(env, C.FixedContext(suite.space, suite.level(3)))
     state = reset(jax.random.split(jax.random.PRNGKey(1), NUM_SLOTS))
@@ -632,10 +685,10 @@ def test_transitions_recover_each_slots_time_series_from_the_recorded_slot_label
     # a context changing mid-episode means the layout is wrong
     with pytest.raises(ValueError, match="layout"):
         C.Transitions(contexts=rows[..., None], episode_done=np.zeros_like(rows, dtype=bool), episode_return=rows,
-                      episode_cost=rows, episode_length=rows, signals=signals(rows))
+                      episode_cost=rows, signals=signals(rows))
     with pytest.raises(ValueError, match="shape"):
         C.Transitions(contexts=rows[..., None], episode_done=np.zeros_like(rows, dtype=bool), episode_return=rows,
-                      episode_cost=rows, episode_length=rows, signals={REWARD: rows[:, :2]})
+                      episode_cost=rows, signals={REWARD: rows[:, :2]})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -684,7 +737,7 @@ def test_episode_tracker_computes_every_requested_statistic_over_the_whole_episo
     def transitions(advantage, done, contexts):
         advantage = np.asarray(advantage, np.float32)
         return C.Transitions(contexts=np.asarray(contexts, np.float32)[..., None], episode_done=np.asarray(done, bool),
-                             episode_return=advantage, episode_cost=advantage, episode_length=advantage,
+                             episode_return=advantage, episode_cost=advantage,
                              signals=signals(advantage, cost=2 * advantage))
 
     first = tracker.complete(transitions(
@@ -715,7 +768,7 @@ def test_episode_tracker_computes_every_requested_statistic_over_the_whole_episo
         tracker.complete(transitions(advantage=[[1]], done=[[0]], contexts=[[0]]))
     # a round whose signals cannot supply a requested statistic is refused
     only_reward = C.Transitions(contexts=np.zeros((2, 1, 1), np.float32), episode_done=np.ones((2, 1), bool),
-                                episode_return=np.zeros((2, 1)), episode_cost=np.zeros((2, 1)), episode_length=np.zeros((2, 1)),
+                                episode_return=np.zeros((2, 1)), episode_cost=np.zeros((2, 1)),
                                 signals={REWARD: np.zeros((2, 1))})
     with pytest.raises(KeyError, match="COST_ADVANTAGE"):
         tracker.complete(only_reward)
@@ -725,124 +778,88 @@ def test_episode_tracker_computes_every_requested_statistic_over_the_whole_episo
 
 
 # --------------------------------------------------------------------------- #
-# Prioritized Level Replay: the buffer, the replay distribution, the sampler
+# Prioritized Level Replay over cells: the scores, the replay distribution, the sampler
 # --------------------------------------------------------------------------- #
 
 
-def _buffer_rows(parameters) -> set:
-    return {row.tobytes() for row in np.asarray(parameters.contexts, np.float32)[np.asarray(parameters.occupied)]}
+@pytest.fixture(scope="module")
+def four_cells() -> C.CellSet:
+    """Four training cells of Safe Goal Point, as a region of their own: 2 to 5 hazards in one band of drag."""
+    goal_point = C.suite_contexts(GOAL_POINT)
+    protocol = goal_point.protocol(C.HELD_OUT_KINDS_PROTOCOL)
+    region = region_of_cells(goal_point.space, context_space.cells([4], range(2, 6)))
+    return C.CellSet(region, protocol.cells_within(region))
 
 
-def test_plr_first_round_is_uniform_then_keeps_the_highest_scoring_contexts(suite):
-    plr = C.PrioritizedLevelReplay(suite.space, buffer_size=8, replay_probability=0.5, temperature=1.0, staleness_coefficient=0.3)
+def _plr(cells: C.CellSet, score: Signal = REWARD, **settings: float) -> C.PrioritizedLevelReplay:
+    return C.PrioritizedLevelReplay(cells, C.PrioritizedLevelReplaySettings(**settings), score)
+
+
+def test_plr_scores_a_cell_by_the_mean_over_its_episodes_that_ended_in_the_round(four_cells: C.CellSet) -> None:
+    """Episodes at different drags of one cell share its score, their mean. A cell without an ended episode keeps
+    its score and the round it was set in; a new score replaces the old one."""
+    plr = _plr(four_cells, replay_probability=0.9)
     parameters = plr.initialise()
-    assert float(parameters.replay_probability) == 0.0 and not bool(parameters.occupied.any())
-    drawn = np.asarray(plr.sample(parameters, jax.random.PRNGKey(1), 10), np.float32)
-    assert bool(jnp.all(suite.space.contains(jnp.asarray(drawn)))) and len({row.tobytes() for row in drawn}) == 10
+    assert float(parameters.replay_probability) == 0.0, "nothing to replay before the first round"
+    draws = four_cells.count(np.asarray(plr.sample(parameters, jax.random.PRNGKey(0), 10_000)))
+    np.testing.assert_allclose(draws / 10_000, 0.25, atol=0.02)
 
-    # ten distinct contexts, slot i with |advantage| i: the buffer (8 rows) keeps the top 8
-    parameters = plr.update(parameters, round_rollout(drawn, signals(np.arange(10.0)), plr, round_index=0))
-    assert int(parameters.occupied.sum()) == 8
-    assert sorted(np.asarray(parameters.scores).tolist()) == [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
-    assert _buffer_rows(parameters) == {row.tobytes() for row in drawn[2:]}
-    assert float(parameters.replay_probability) == pytest.approx(0.5)  # the method's p, as soon as there is anything to replay
-    assert int(parameters.round_index) == 1 and np.all(np.asarray(parameters.last_round) == 0)
+    middle = four_cells.evaluation_contexts
+    elsewhere_in_cell_0 = middle[0] + np.asarray([0.0, 0.02], np.float32)  # another drag of the same band
+    parameters = plr.update(parameters, round_rollout(np.stack([middle[0], elsewhere_in_cell_0, middle[1]]), signals([1.0, 3.0, 5.0]), plr, round_index=0))
+    np.testing.assert_allclose(parameters.scores, [2.0, 5.0, 0.0, 0.0])
+    np.testing.assert_array_equal(parameters.last_round, [0, 0, -1, -1])
+    assert float(parameters.replay_probability) == pytest.approx(0.9)
+
+    parameters = plr.update(parameters, round_rollout(middle[[0, 2]], signals([0.5, 4.0]), plr, round_index=1))
+    np.testing.assert_allclose(parameters.scores, [0.5, 5.0, 4.0, 0.0])
+    np.testing.assert_array_equal(parameters.last_round, [1, 0, 1, -1])
+    summary = plr.summary(parameters)
+    assert summary["scored_cells"] == 0.75 and summary["score/max"] == 5.0
+    assert summary["staleness/mean"] == pytest.approx((1 + 2 + 1) / 3)  # in round 2
+    assert summary["replay_mass/top_10"] == pytest.approx(1.0)
 
 
-def test_plr_scores_by_the_chosen_signal(suite):
-    """`plr` ranks by the reward critic's error, `plr:cost` by the cost critic's,
-    `plr:lagrangian` by the Lagrangian objective's; the other signals are ignored. Here the
-    three orderings keep three different sets of contexts. PLR asks the tracker for exactly
-    one statistic: the mean |score signal|."""
-    drawn = np.asarray(C.UniformDistribution(suite.space).sample(None, jax.random.PRNGKey(3), 6), np.float32)
-    per_slot = signals(np.arange(6.0), cost=np.arange(6.0)[::-1], lagrangian=[0, 9, 1, 8, 2, 7])
-    for score, expected_kept, expected_scores in (
-        (REWARD, drawn[2:], [2.0, 3.0, 4.0, 5.0]),
-        (COST, drawn[:4], [2.0, 3.0, 4.0, 5.0]),
-        (LAGRANGIAN, drawn[[1, 3, 5, 4]], [2.0, 7.0, 8.0, 9.0]),
-    ):
-        plr = C.PrioritizedLevelReplay(suite.space, score=score, buffer_size=4)
+def test_plr_scores_by_the_chosen_signal(four_cells: C.CellSet) -> None:
+    per_slot = signals([1.0, 2.0, 3.0, 4.0], cost=[4.0, 3.0, 2.0, 1.0], lagrangian=[0.0, 9.0, 1.0, 8.0])
+    for score in Signal:
+        plr = _plr(four_cells, score)
         assert plr.required_statistics == {C.EpisodeStatistic(score, C.MeanAbsolute())}
-        parameters = plr.update(plr.initialise(), round_rollout(drawn, per_slot, plr, round_index=0))
-        assert _buffer_rows(parameters) == {row.tobytes() for row in expected_kept}, score
-        assert sorted(np.asarray(parameters.scores).tolist()) == expected_scores, score
+        parameters = plr.update(plr.initialise(), round_rollout(four_cells.evaluation_contexts, per_slot, plr, round_index=0))
+        np.testing.assert_allclose(parameters.scores, per_slot[score])
     with pytest.raises(TypeError, match="Signal"):
-        C.PrioritizedLevelReplay(suite.space, score="cost")
-    assert C.parse_distribution("plr:cost", suite, suite.space, total_rounds=1).score is COST
-    with pytest.raises(ValueError, match="plr:<signal>"):
-        C.parse_distribution("plr:return", suite, suite.space, total_rounds=1)
+        C.PrioritizedLevelReplay(four_cells, C.PrioritizedLevelReplaySettings(), score="cost")
 
 
-def test_plr_replay_weights_are_rank_mixed_with_staleness():
-    space = C.box(x=(0.0, 1.0))
-    plr = C.PrioritizedLevelReplay(space, buffer_size=4, temperature=1.0, staleness_coefficient=0.25)
+def test_plr_replay_weights_are_rank_mixed_with_staleness(four_cells: C.CellSet) -> None:
+    plr = _plr(four_cells, temperature=1.0, staleness_coefficient=0.25)
     scores = np.asarray([0.1, 0.9, 0.5, 0.0])
     last_round = np.asarray([3, 1, 3, -1])
-    occupied = np.asarray([True, True, True, False])
-    weights = plr.replay_weights(scores, last_round, occupied, round_index=4)
+    weights = plr.replay_weights(scores, last_round, round_index=4)
     by_rank = np.asarray([1 / 3, 1 / 1, 1 / 2])  # ranks 3, 1, 2 -> 1/rank
     by_staleness = np.asarray([1.0, 3.0, 1.0])  # rounds old in round 4
-    expected = 0.75 * by_rank / by_rank.sum() + 0.25 * by_staleness / by_staleness.sum()
-    np.testing.assert_allclose(weights[:3], expected)
+    np.testing.assert_allclose(weights[:3], 0.75 * by_rank / by_rank.sum() + 0.25 * by_staleness / by_staleness.sum())
     assert weights[3] == 0.0 and weights.sum() == pytest.approx(1.0)
-    # a cold temperature concentrates on the top rank
-    cold = C.PrioritizedLevelReplay(space, buffer_size=4, temperature=0.1, staleness_coefficient=0.0)
-    assert cold.replay_weights(scores, last_round, occupied, round_index=4)[1] > 0.999
+    assert not plr.replay_weights(scores, np.full(4, -1), round_index=0).any()
+    # a low temperature concentrates on the highest score
+    assert _plr(four_cells, temperature=0.1, staleness_coefficient=0.0).replay_weights(scores, last_round, round_index=4)[1] > 0.99
     with pytest.raises(ValueError, match="future"):
-        plr.replay_weights(scores, last_round, occupied, round_index=3)
+        plr.replay_weights(scores, last_round, round_index=3)
 
 
-def test_plr_samples_buffer_rows_exactly_with_the_replay_weights(suite):
-    plr = C.PrioritizedLevelReplay(suite.space, buffer_size=8, replay_probability=0.5, temperature=1.0, staleness_coefficient=0.3)
-    parameters = plr.initialise()
-    drawn = np.asarray(plr.sample(parameters, jax.random.PRNGKey(1), 8), np.float32)
-    parameters = plr.update(parameters, round_rollout(drawn, signals(np.arange(8.0)), plr, round_index=0))
-
-    samples = np.asarray(plr.sample(parameters, jax.random.PRNGKey(2), 20_000), np.float32)
-    rows = np.asarray(parameters.contexts, np.float32)
-    in_buffer = _buffer_rows(parameters)
-    replayed = np.asarray([row.tobytes() in in_buffer for row in samples])
-    assert replayed.mean() == pytest.approx(0.5, abs=0.02)
-    shares = np.asarray([(samples[replayed] == rows[i]).all(axis=1).sum() for i in range(8)]) / replayed.sum()
-    np.testing.assert_allclose(shares, np.asarray(parameters.replay_weights), atol=0.02)
-    assert bool(jnp.all(suite.space.contains(jnp.asarray(samples[~replayed]))))
+def test_plr_draws_replayed_and_uniform_cells_in_the_stated_proportions(four_cells: C.CellSet) -> None:
+    plr = _plr(four_cells, replay_probability=0.5)
+    parameters = plr.update(plr.initialise(), round_rollout(four_cells.evaluation_contexts[:2], signals([1.0, 2.0]), plr, round_index=0))
+    contexts = np.asarray(plr.sample(parameters, jax.random.PRNGKey(2), 40_000))
+    expected = 0.5 / 4 + 0.5 * np.asarray(parameters.replay_weights)
+    np.testing.assert_allclose(four_cells.count(contexts) / 40_000, expected, atol=0.01)
+    assert np.unique(contexts, axis=0).shape[0] > 30_000, "a replayed cell draws a fresh drag"
 
 
-def test_plr_rescores_replayed_contexts_and_admits_only_better_newcomers(suite):
-    plr = C.PrioritizedLevelReplay(suite.space, buffer_size=4, replay_probability=1.0, temperature=1.0, staleness_coefficient=0.3)
-    parameters = plr.initialise()
-    first = np.asarray(plr.sample(parameters, jax.random.PRNGKey(1), 4), np.float32)
-    parameters = plr.update(parameters, round_rollout(first, signals([4.0, 3.0, 2.0, 1.0]), plr, round_index=0))
-    rows = np.asarray(parameters.contexts, np.float32)
-
-    # round 1: rows 0 and 1 are trained on again (new, lower scores), plus two newcomers: one
-    # that beats the row with the least replay mass, one that beats nothing
-    newcomers = np.asarray(suite.space.sample_uniform(jax.random.PRNGKey(7), 2), np.float32)
-    contexts = np.concatenate([rows[:2], newcomers])
-    parameters = plr.update(parameters, round_rollout(contexts, signals([0.5, 0.25, 10.0, 0.0]), plr, round_index=1))
-
-    scores = dict(zip((row.tobytes() for row in np.asarray(parameters.contexts, np.float32)), np.asarray(parameters.scores).tolist()))
-    assert scores[rows[0].tobytes()] == 0.5  # overwritten, not averaged
-    assert scores[newcomers[0].tobytes()] == 10.0
-    assert newcomers[1].tobytes() not in scores  # scored 0: beats nothing
-    # the displaced row is the one with the least replay mass: the lowest score (row 1, just
-    # rescored to 0.25) and the freshest score; rows 2 and 3 are stale, which protects them
-    assert rows[1].tobytes() not in scores
-    assert rows[2].tobytes() in scores and rows[3].tobytes() in scores
-    last_round = dict(zip((row.tobytes() for row in np.asarray(parameters.contexts, np.float32)), np.asarray(parameters.last_round).tolist()))
-    assert last_round[rows[0].tobytes()] == 1 and last_round[newcomers[0].tobytes()] == 1 and last_round[rows[2].tobytes()] == 0
-    summary = plr.summary(parameters)
-    assert summary["buffer_occupancy"] == 1.0 and summary["score/max"] == 10.0
-    assert summary["staleness/mean"] == pytest.approx((1 + 1 + 2 + 2) / 4)  # round_index 2 minus last_round
-    assert summary["replay_mass/top_10"] == pytest.approx(1.0) == summary["replay_mass/top_100"]  # 4 rows hold everything
-    top_row = float(np.asarray(parameters.replay_weights).max())
-    assert top_row < 1.0  # with ρ > 0 the top row never holds all of it
-
-
-def test_plr_rejects_hyperparameters_outside_their_range(suite):
-    for bad in (dict(buffer_size=0), dict(replay_probability=1.5), dict(temperature=0.0), dict(staleness_coefficient=-0.1)):
+def test_plr_rejects_hyperparameters_outside_their_range() -> None:
+    for bad in (dict(replay_probability=0.0), dict(replay_probability=1.0), dict(temperature=0.0), dict(staleness_coefficient=-0.1)):
         with pytest.raises(ValueError):
-            C.PrioritizedLevelReplay(suite.space, **bad)
+            C.PrioritizedLevelReplaySettings(**bad)
 
 
 # --------------------------------------------------------------------------- #
@@ -1166,7 +1183,7 @@ def test_learner_names_the_arm_and_hands_the_trainer_what_realises_it(goal_point
         C.DEFAULT_LEARNER.per_context_constraint(lift)
     with pytest.raises(ValueError, match="constraint must be one of"):
         C.Learner(constraint="per_episode", policy_context="told")
-    stock = dict(protocol_name=C.NO_PROTOCOL, reference=False, environment_overrides={}, **SMALLEST_RUN)
+    stock = dict(curriculum_settings=C.CurriculumSettings(), protocol_name=C.NO_PROTOCOL, reference=False, environment_overrides={}, **SMALLEST_RUN)
     with pytest.raises(ValueError, match="need a context distribution"):
-        C.context_training_setup(ENV_NAME, C.NO_DISTRIBUTION, "level:3", told, **stock)
-    assert C.context_training_setup(ENV_NAME, C.NO_DISTRIBUTION, "level:3", C.DEFAULT_LEARNER, **stock) is None
+        C.context_training_setup(ENV_NAME, C.NO_DISTRIBUTION, told, **stock)
+    assert C.context_training_setup(ENV_NAME, C.NO_DISTRIBUTION, C.DEFAULT_LEARNER, **stock) is None

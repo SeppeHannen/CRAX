@@ -16,7 +16,6 @@ import dataclasses
 import functools
 from typing import Any, Dict, Literal, Protocol, Tuple, get_args
 
-from training.agents.ppo_lag.constraint import LagrangeConstraint
 from training.contexts.constraints import NetworkConstraint
 from training.contexts.networks import make_contextual_ppo_networks
 from training.contexts.space import ContextSpace
@@ -63,7 +62,7 @@ class Learner:
     def holds_constraint_per_context(self) -> bool:
         return self.constraint != "scalar"
 
-    def per_context_constraint(self, space: ContextSpace) -> LagrangeConstraint:
+    def per_context_constraint(self, space: ContextSpace) -> NetworkConstraint:
         """The λ(ω) this learner holds over ``space``; raises for the scalar learner, whose
         constraint is the agent's own default."""
         if self.constraint == "network":

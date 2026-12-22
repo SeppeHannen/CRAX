@@ -444,8 +444,8 @@ def _held_out_kinds_protocol(space: ContextSpace) -> EvaluationProtocol:
         contexts=space,
         training=region_of_cells(space, context_space.TRAINING_CONTEXTS),
         held_out=(
-            *(HeldOutRegion(kind.name.lower(), region_of_cells(space, cells), f"held-out contexts: {kind.value}") for kind, cells in kinds.items()),
-            HeldOutRegion(OTHER_HELD_OUT_REGION, region_of_cells(space, other), "held-out contexts of no kind"),
+            *(HeldOutRegion(kind.name.lower(), region_of_cells(space, cells), f"held-out contexts: {kind.value}", tested_during_training=True) for kind, cells in kinds.items()),
+            HeldOutRegion(OTHER_HELD_OUT_REGION, region_of_cells(space, other), "held-out contexts of no kind", tested_during_training=False),
         ),
         cells=split_by_interval(by_hazard_count, DRAG_DIMENSION, _DRAG_EDGES),
     )

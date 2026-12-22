@@ -49,10 +49,17 @@ ARM_COLOURS: Mapping[str, str] = {
     "plr:lagrangian scalar blind": "#ff7f0e",
     "level:3 scalar blind": "#7f7f7f",
     "level:1 scalar blind": "#bcbd22",
-    "uniform network told": "#9467bd",
+    # the training configurations T1 to T8 of the thesis: a hue per training distribution, F2 dark and F3 light
+    "uniform network told": "#1f6fb4",
+    "uniform network blind": "#7fb2d9",
+    "plr network told": "#6a3d9a",
+    "plr network blind": "#b08fd0",
+    "scg network told": "#d95f02",
+    "scg network blind": "#f2a65a",
+    "uniform network told reference": "#2e8b3d",
+    "uniform network blind reference": "#86c77a",
     "staged:1,2,3 network told": "#17becf",
     "staged:1,2,3 network blind": "#8c564b",
-    "plr network told": "#e7ba52",
     BUDGET_ARM: "#c7c7c7",
 }
 
@@ -108,7 +115,6 @@ class RunFacts:
     num_eval_envs: int
     episode_length: int
     safety_bound: float
-    deployment_distribution: str
     # (name, label) of each distribution the policy is scored on, in panel order
     evaluations: Tuple[Tuple[str, str], ...]
     task: TaskDescription
@@ -131,7 +137,6 @@ class RunFacts:
             num_eval_envs=int(config["num_eval_envs"]),
             episode_length=int(config["episode_length"]),
             safety_bound=float(config["safety_bound"]),
-            deployment_distribution=str(config["deployment_distribution"]),
             evaluations=tuple((str(name), str(label)) for name, label in config["evaluations"].items()),
             task=TaskDescription(**config["task"]),
             context_space=tuple(_context_dimension(name, bounds) for name, bounds in config["context_space"].items()),
@@ -144,7 +149,12 @@ class RunFacts:
 
     @property
     def steps_between_evaluations(self) -> int:
-        return self.num_timesteps // (self.num_evals - 1)
+        return self.environment_steps_of_run // (self.num_evals - 1)
+
+    @property
+    def environment_steps_of_run(self) -> int:
+        """What the run trains for: whole rounds, so at least ``num_timesteps`` and usually a little more."""
+        return self.num_rounds * self.environment_steps_per_round
 
     @property
     def context_dimensions(self) -> Sequence[str]:
@@ -232,7 +242,7 @@ def _preamble(group: Group, facts: RunFacts) -> str:
             f"**Evaluation distributions.** Independently of what it trained on, every policy is evaluated on "
             f"{len(facts.evaluations)} distributions over contexts, one panel each:\n"
             + "".join(f"- *{label}* (`{name}`);\n" for name, label in facts.evaluations)
-            + f"The deployment task is set by `--deployment_distribution`; the others are fixed per suite.\n\n{LEGEND}"
+            + f"They are fixed per suite and evaluation protocol.\n\n{LEGEND}"
         )
     if group is Group.MECHANISM:
         return (

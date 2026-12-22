@@ -36,7 +36,7 @@ class EpisodeRecord:
     env_name: str
     run_name: str
     arm: str  # the arm label the dashboard groups by
-    evaluation_name: str  # the target the episode was scored on: deployment, uniform, …
+    evaluation_name: str  # the contexts the policy was tested on: training, combination, …
     environment_steps: int  # the training progress at which the frozen policy was evaluated
     episode_index: int  # position among the K recorded episodes of that evaluation
     context: np.ndarray  # [D]  the context ω the episode ran in

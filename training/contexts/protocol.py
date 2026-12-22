@@ -38,11 +38,13 @@ Coordinates = Tuple[Tuple[str, float], ...]
 class HeldOutRegion:
     """A named region of contexts no training distribution may sample, on which the policy is
     scored. ``name`` becomes the metric prefix ``evaluation/<name>/``; ``label`` is what the
-    dashboard calls it."""
+    dashboard calls it. ``tested_during_training`` says whether a run tests its policy there
+    while it trains; a stored policy can be scored on every region."""
 
     name: str
     space: ContextSpace
     label: str
+    tested_during_training: bool
 
 
 @dataclasses.dataclass(frozen=True)
@@ -134,6 +136,10 @@ class EvaluationProtocol:
                 f"within exactly one of {[name for name, _ in self._regions]}\n{cell.space.describe()}"
             )
         return containing[0]
+
+    def cells_within(self, region: ContextSpace) -> Tuple[Cell, ...]:
+        """The cells that lie in ``region``, in the protocol's order."""
+        return tuple(cell for cell in self.cells if cell.space.is_within(region))
 
     def training_contexts(self, reference: bool) -> ContextSpace:
         """What a run's training distribution may sample: the training contexts, or for a

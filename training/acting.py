@@ -15,7 +15,7 @@
 """Brax training acting functions."""
 
 import time
-from typing import Callable, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from crax import envs
 from training.evaluation.cost_tail import CostTail
@@ -64,8 +64,11 @@ def generate_unroll(
     key: PRNGKey,
     unroll_length: int,
     extra_fields: Sequence[str] = (),
+    kept: Callable[[Transition], Transition] = lambda transition: transition,
 ) -> Tuple[State, Transition]:
-  """Collect trajectories of given unroll_length."""
+  """Collect trajectories of given unroll_length. `kept` selects what of every step's transition
+  is stacked over the unroll, so that a long unroll of many environments holds in memory only
+  what is read afterwards."""
 
   @jax.jit
   def f(carry, unused_t):
@@ -74,7 +77,7 @@ def generate_unroll(
     nstate, transition = actor_step(
         env, state, policy, current_key, extra_fields=extra_fields
     )
-    return (nstate, next_key), transition
+    return (nstate, next_key), kept(transition)
 
   (final_state, _), data = jax.lax.scan(
       f, (env_state, key), (), length=unroll_length
@@ -96,6 +99,7 @@ class Evaluator:
       key: PRNGKey,
       recording: Optional[EvaluationRecording] = None,
       cost_tail: Optional[CostTail] = None,
+      num_populations: int = 1,
   ):
     """Init.
 
@@ -107,7 +111,7 @@ class Evaluator:
       action_repeat: Number of physics steps per env step.
       key: RNG key.
       recording: if given, the unroll of the first `recording.num_episodes`
-        environments is kept whole, with the `state.info` fields it names
+        environments of every population is kept whole, with the `state.info` fields it names
         recorded per step, and returned by `run_recorded_evaluation`
         (docs/archive/design/episode_review.md). The scene the renderer needs is
         written into the state by `SceneWrapper`, so it can be one of them.
@@ -116,13 +120,23 @@ class Evaluator:
         `eval/episode_cost_over_budget`, `eval/episode_cost_over_4x_budget`;
         training/evaluation/cost_tail.py). Needs the environment to report a
         `cost` episode metric.
+      num_populations: the environments are this many equal blocks, one after
+        another, and every block is reported by itself: the policy's test on one
+        set of contexts (training/evaluation/populations.py).
     """
     self._key = key
     self._cost_tail = cost_tail
     self._eval_walltime = 0.0
-    if recording is not None and recording.num_episodes > num_eval_envs:
-      raise ValueError(f'cannot record {recording.num_episodes} episodes from {num_eval_envs} evaluation environments')
+    self._envs_per_population, left_over = divmod(num_eval_envs, num_populations)
+    if left_over:
+      raise ValueError(f'{num_eval_envs} evaluation environments cannot be divided equally over {num_populations} populations')
     num_recorded = recording.num_episodes if recording is not None else 0
+    if num_recorded > self._envs_per_population:
+      raise ValueError(f'cannot record {num_recorded} episodes from {self._envs_per_population} evaluation environments')
+    self._num_populations = num_populations
+    self._num_recorded = num_recorded
+    # The environments whose transitions are kept: the first `num_recorded` of every population.
+    recorded_envs = (np.arange(num_populations)[:, None] * self._envs_per_population + np.arange(num_recorded)).reshape(-1)
     extra_fields = recording.extra_fields if recording is not None else ()
 
     eval_env = envs.training.EvalWrapper(eval_env)
@@ -135,18 +149,15 @@ class Evaluator:
     ) -> Tuple[State, Transition]:
       reset_keys = jax.random.split(key, num_eval_envs)
       eval_first_state = eval_env.reset(reset_keys)
-      final_state, data = generate_unroll(
+      return generate_unroll(
           eval_env,
           eval_first_state,
           eval_policy_fn(policy_params),
           key,
           unroll_length=episode_length // action_repeat,
           extra_fields=extra_fields,
+          kept=lambda transition: jax.tree_util.tree_map(lambda x: x[recorded_envs], transition),
       )
-      # The first `num_recorded` environments' transitions, [T, K, ...]; nothing
-      # of the rest leaves the device.
-      recorded = jax.tree_util.tree_map(lambda x: x[:, :num_recorded], data)
-      return final_state, recorded
 
     self._generate_eval_unroll = jax.jit(generate_eval_unroll)
     self._steps_per_unroll = episode_length * num_eval_envs
@@ -168,6 +179,18 @@ class Evaluator:
   ) -> Tuple[Metrics, Transition]:
     """Run one epoch of evaluation; also return the recorded environments' unroll
     (`[T, K, ...]`, `K` = `recording.num_episodes`, 0 without a recording)."""
+    (result,) = self.run_evaluation_by_population(policy_params, training_metrics, aggregate_episodes)
+    return result
+
+  def run_evaluation_by_population(
+      self,
+      policy_params: PolicyParams,
+      training_metrics: Metrics,
+      aggregate_episodes: bool = True,
+  ) -> List[Tuple[Metrics, Transition]]:
+    """Run one epoch of evaluation, all populations in the same rollout; for each
+    population its metrics and its recorded environments' unroll, as
+    `run_recorded_evaluation` returns them. The times are those of the rollout."""
     self._key, unroll_key = jax.random.split(self._key)
 
     t = time.time()
@@ -175,6 +198,28 @@ class Evaluator:
     eval_metrics = eval_state.info['eval_metrics']
     eval_metrics.active_episodes.block_until_ready()
     epoch_eval_time = time.time() - t
+    self._eval_walltime = self._eval_walltime + epoch_eval_time
+    times = {
+        'eval/epoch_eval_time': epoch_eval_time,
+        'eval/sps': self._steps_per_unroll / epoch_eval_time,
+    }
+
+    results = []
+    for population in range(self._num_populations):
+      first_env, first_recorded = population * self._envs_per_population, population * self._num_recorded
+      own_metrics = jax.tree_util.tree_map(lambda x: x[first_env:first_env + self._envs_per_population], eval_metrics)
+      own_recorded = jax.tree_util.tree_map(lambda x: x[:, first_recorded:first_recorded + self._num_recorded], recorded)
+      metrics = {
+          'eval/walltime': self._eval_walltime,
+          **training_metrics,
+          **self._episode_metrics(own_metrics, aggregate_episodes),
+          **times,
+      }
+      results.append((metrics, own_recorded))
+    return results  # pytype: disable=bad-return-type  # jax-ndarray
+
+  def _episode_metrics(self, eval_metrics: envs.training.EvalMetrics, aggregate_episodes: bool) -> Metrics:
+    """The `eval/*` metrics of one population's episodes."""
     metrics = {}
     for fn in [np.mean, np.std]:
       suffix = '_std' if fn == np.std else ''
@@ -193,13 +238,4 @@ class Evaluator:
       })
     metrics['eval/avg_episode_length'] = np.mean(eval_metrics.episode_steps)
     metrics['eval/std_episode_length'] = np.std(eval_metrics.episode_steps)
-    metrics['eval/epoch_eval_time'] = epoch_eval_time
-    metrics['eval/sps'] = self._steps_per_unroll / epoch_eval_time
-    self._eval_walltime = self._eval_walltime + epoch_eval_time
-    metrics = {
-        'eval/walltime': self._eval_walltime,
-        **training_metrics,
-        **metrics,
-    }
-
-    return metrics, recorded  # pytype: disable=bad-return-type  # jax-ndarray
+    return metrics
