@@ -4,6 +4,29 @@ Faults in the code or in recorded data that a reader of the results has to know
 about. A bug found during an experiment is added here, not narrated in the
 experiment's write-up.
 
+- **Local runs crash at their last evaluation without a JAX setting** (found
+  2026-12-23, on Seppe's computer: WSL2, NVIDIA driver 610.88, JAX 0.10.1). Two
+  SCG runs of `scg_trial_two_buffers` ended with signal 11 after all 78 rounds and
+  both checkpoints, before the last evaluation and the training log were saved.
+  The crash dump shows JAX updating a recorded list of GPU commands (a CUDA
+  graph) and the NVIDIA library failing on it (`cuGraphExecMemcpyNodeSetParams`).
+  - *Workaround.* `XLA_FLAGS=--xla_gpu_enable_command_buffer=` turns those lists
+    off. With it, the F3 run, which had crashed, finished. Use it for every
+    local run.
+  - *What to watch.* W&B lists such a run as "finished". Reading its results
+    raises an error, because the training log is missing. The Snellius runs of
+    2026-12-22 ended normally without the setting.
+
+- **SCG's update could stop a run with an error** (found and fixed 2026-12-23).
+  When no distribution meets both the thresholds and the distance bound ε, the
+  linear program has no solution. The solver usually answers "infeasible" then,
+  but sometimes "unknown", which `training/contexts/transport.py` treated as a
+  failure. In 283 random cases, 95 had no solution and 27 of those stopped with
+  the error. Whether a solution exists is now checked directly beforehand
+  (`tests/test_safe_curriculum.py`).
+  - *What follows.* No recorded run was affected: in the SCG runs of
+    `curricula_trial_fixed_scaling`, every update had a solution.
+
 - **Per-transition clipping gave the multiplier network a positive floor on safe
   contexts** (found in pen-testing and fixed 2026-12-23). `integrator_targets`
   (`training/contexts/constraints/fitted.py`) applied `relu` to each transition's
