@@ -16,10 +16,11 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 
 Last updated: 2026-12-23.
 
-- **Next for Seppe:** allow the push of `main` and its tag, and the repeat of the smoke test. Read R.1 to R.4, and the three corrections that are left (*Corrections*).
+- **Snellius is closed until after Christmas** (Seppe, 2026-12-23; the reopening date is not known here). Phase 3 waits for it. Decided: stage 1 of tuning does not run on the local GPU, where it would take about 3.5 days without a break.
+- **Next for Seppe:** find out when Snellius reopens. Read R.1 to R.4, and the three corrections that are left (*Corrections*).
 - **Next for Claude:**
-  1. Repeat the Snellius smoke test of 2.1 on the tag `thesis-runs-2026-12-23` (at most 40 minutes, about 170 SBU), because the multiplier network (`e4c06b5`) and SCG changed after every Snellius run. It now runs 20 rounds of F2 under Uniform and of F3 under SCG. Ask before starting it.
-  2. Phase 3: tune, starting with 3.1. Ask Seppe before every GPU run.
+  1. Repeat the Snellius smoke test of 2.1 on the tag `thesis-runs-2026-12-23` (at most 40 minutes, about 170 SBU), as soon as Snellius is open, because the multiplier network (`e4c06b5`) and SCG changed after every Snellius run. The tag is on GitHub. It now runs 20 rounds of F2 under Uniform and of F3 under SCG. Ask before starting it.
+  2. Phase 3: tune, starting with 3.1. Ask Seppe before every GPU run. Prepared on 2026-12-23: the job scripts of all three stages were generated and checked, and the checks of 3.3 to 3.5 are built.
 - **Done:** 0.3, 1.1, 1.3 to 1.8, 2.1 to 2.4, 2.6 to 2.8. 1.2 and 2.5 are dropped. **Phase 3 waits for** the repeated smoke test.
 
 | Phase | What it gives the thesis | Status |
@@ -47,12 +48,12 @@ Last updated: 2026-12-23.
 |---|---|---|
 | 22 December | Start phase 1 | 2.1 (done), 2.2, 2.3 |
 | 23 December | Phase 1; read R.1 to R.4; 0.3 | 2.4 to 2.6 |
-| 24 December | 2.7 | 2.8; start phase 3 |
-| 25 to 31 December | Read R.5 to R.8; 6.3 to 6.5 | Phases 3, 4, and 5 |
+| 24 December until Snellius reopens | Read R.1 to R.8; 6.3 to 6.5 | Work that needs no GPU |
+| From the reopening | | Smoke test, then phases 3, 4, and 5 |
 | 1 January | Phase 6 done (the goal) | |
 | 5 January | 7.6: last day to hand in | |
 
-This schedule is tight. It works only if many jobs run in parallel on Snellius (six did in 2.4). If they do not, follow *If time runs short*.
+This schedule is tight. The runs of phases 3 to 5 need at least 51 hours with six jobs at a time, plus waiting and the decisions between stages. When the reopening date is known, decide whether to make a cut from *If time runs short*, before phase 3 starts. It works only if many jobs run in parallel on Snellius (six did in 2.4). If they do not, follow *If time runs short*.
 
 ### Two rules
 
@@ -105,11 +106,11 @@ Appendix C fixes the tuning candidates and the selection rule. Estimated cost: 6
 
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
-| 3.1 | **GPU.** Stage 1: tune learning rate and multiplier rate across 36 runs (`scripts/experiments/thesis_tuning_learner.py`), then evaluate them. | Claude | 36 evaluated runs. | todo |
+| 3.1 | **GPU.** Stage 1: tune learning rate and multiplier rate across 36 runs (`scripts/experiments/thesis_tuning_learner.py`), then evaluate them. The commands are in `docs/README.md` (*Tuning, step by step*). | Claude | 36 evaluated runs. | todo |
 | 3.2 | Test the larger policy network. | Claude | Not needed: 1.6 is no. | dropped |
-| 3.3 | Check that F2 and F3 respect the constraints and have stopped improving. | Seppe, Claude | One setting is chosen for each formulation. If no setting of a formulation respects the constraints, stop and discuss. | todo |
-| 3.4 | Use the spread between seeds to estimate how large a difference 12 seeds can detect. | Claude | The size is known, and Seppe has accepted it or the number of seeds is discussed now. | todo |
-| 3.5 | **GPU.** Stages 2 and 3: tune PLR and SCG (12 runs each), then evaluate them. | Claude | One setting is chosen for each curriculum under each formulation. Check how many cells SCG actually trains on, and how much of its training near the end is on contexts whose measured cost is above 30, above all for F3 (`docs/experiments/2026-12-23_scg_estimates.md`). | todo |
+| 3.3 | Check that F2 and F3 respect the constraints and have stopped improving (`training.results.tuning_checks`). | Seppe, Claude | One setting is chosen for each formulation. If no setting of a formulation respects the constraints, stop and discuss. | todo |
+| 3.4 | Use the spread between seeds to estimate how large a difference 12 seeds can detect (`training.results.tuning_checks`). | Claude | The size is known, and Seppe has accepted it or the number of seeds is discussed now. | todo |
+| 3.5 | **GPU.** Stages 2 and 3: tune PLR and SCG (12 runs each), then evaluate them. | Claude | One setting is chosen for each curriculum under each formulation. Check with `training.results.tuning_checks` how many cells SCG actually trains on, and how much of its training near the end is on contexts whose measured cost is above 30, above all for F3 (`docs/experiments/2026-12-23_scg_estimates.md`). | todo |
 | 3.6 | Record the chosen settings and all tested candidates in Appendices B and C. | Claude, Seppe checks | The settings are frozen. | todo |
 
 ## Phase 4. One seed of everything

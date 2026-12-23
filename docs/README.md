@@ -42,6 +42,28 @@ XLA_FLAGS=--xla_gpu_enable_command_buffer= setsid nohup .venv/bin/python -m trai
 
 **Warning:** A local chain reads the working folder when starting each job. Never edit code in a folder where a chain is running; use a second checkout instead (`git worktree add ../CRAX-run <commit>`).
 
+### Tuning, step by step
+
+Submit from a checkout of the runs' tag, so that nobody's edits in the working folder matter: the submitter refuses a folder with uncommitted files. Every command is a GPU run except the two that read results; ask Seppe first.
+
+```bash
+git worktree add --detach ../CRAX-thesis-runs <tag> && cd ../CRAX-thesis-runs     # once
+PYTHON=../CRAX/.venv/bin/python; JOB="--account <account> --partition gpu_a100"
+
+# 0. the smoke test (2.1). Continue when both runs are finished and have a checkpoint and a training log
+$PYTHON -m training.experiments.snellius scripts/experiments/snellius_smoke.py $JOB --time 00:40:00
+# 1. stage 1 (3.1): 36 runs, and when all have ended one evaluation job per run
+$PYTHON -m training.experiments.snellius scripts/experiments/thesis_tuning_learner.py $JOB --time 03:30:00
+$PYTHON -m training.experiments.snellius_evaluations --group tuning_learner --evaluations tuning $JOB --time 00:30:00
+# 2. the chosen settings with SCG's return threshold, then the checks of 3.3 and 3.4 (no GPU)
+$PYTHON -m training.results.tuning --group tuning_learner
+$PYTHON -m training.results.tuning_checks --group tuning_learner
+# 3. stages 2 and 3 (3.5): write a definition for each in ../CRAX/scripts/experiments/ that calls tuning_of_plr or
+#    tuning_of_scg with the chosen settings, submit both by their path, and repeat 1 and 2 for tuning_plr and tuning_scg
+```
+
+A run that was interrupted is submitted again with `--only <label>`, before the evaluations. `finished_runs` leaves the interrupted one out by itself.
+
 ### Inspection, evaluation, and results
 
 Score final policies, watch recorded episodes, or build a **W&B** (Weights & Biases) dashboard view:
@@ -57,6 +79,7 @@ Turn completed thesis runs into evaluations (**E1 to E4**), chosen tuning settin
 ```bash
 .venv/bin/python -m training.stored_policies --group <wandb_group>   # E1 to E4 of every run (GPU); --evaluations tuning for a tuning group
 .venv/bin/python -m training.results.tuning --group <wandb_group>    # the chosen settings of a tuning group, and SCG's return threshold
+.venv/bin/python -m training.results.tuning_checks --group <wandb_group>   # constraints, progress, detectable difference, and where SCG trained
 .venv/bin/python -m training.results --group <wandb_group> <figure_folder> <table_folder>
 ```
 
