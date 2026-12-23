@@ -4,6 +4,22 @@ Faults in the code or in recorded data that a reader of the results has to know
 about. A bug found during an experiment is added here, not narrated in the
 experiment's write-up.
 
+- **Per-transition clipping gave the multiplier network a positive floor on safe
+  contexts** (found in pen-testing and fixed 2026-12-23). `integrator_targets`
+  (`training/contexts/constraints/fitted.py`) applied `relu` to each transition's
+  target before MSE regression under `softplus`. When $\lambda < \eta d/T$, zero-cost
+  steps were clipped to 0 while rare collision steps stayed positive, creating a
+  positive floor even on strictly safe contexts (small at $\eta = 1$, around 0.1–0.2
+  at $\eta = 10$ for mean cost 10–20 vs. threshold 25).
+  - *The fix.* `NetworkConstraint` now fits an unconstrained linear output $g_\psi$
+    to unclipped targets $\lambda_{\text{old}} + \eta(c_t - d/T)$ with Adam
+    ($\beta_1 = 0.5$) and projects via $\lambda_\psi(x) = \max(0, g_\psi(x))$
+    afterwards (`tests/test_contexts.py` tests both decay to 0 and 1-round wake-up).
+  - *What follows.* Pre-fix trial runs (`turn_actuator_500M`,
+    `uniform_fixed_scaling_500M`, `curricula_trial_fixed_scaling`) ran at $\eta = 1$,
+    where the floor was at most ~0.02. No Phase 3 tuning or thesis result runs were
+    affected.
+
 - **Training lost the cost of the last step of every episode** (found and fixed
   2026-12-22). When an episode ended, `ContextualAutoResetWrapper`
   (`training/contexts/wrapper.py`) replaced `state.info['cost']` by the cost of

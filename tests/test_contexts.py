@@ -1124,20 +1124,54 @@ def test_the_multiplier_network_tracks_a_scalar_and_separates_contexts() -> None
     assert float(metrics["lambda_lagr/std"]) > 0.0
 
 
-def test_the_multiplier_network_needs_a_positive_start_and_keeps_unseen_contexts_between() -> None:
-    """softplus never reaches 0, so the multiplier network refuses λ₀ = 0; an unvisited context's λ
+def test_the_multiplier_network_refuses_a_negative_start_and_keeps_unseen_contexts_between() -> None:
+    """λ_ψ(ω) = relu(g_ψ(ω)) cannot start negative (0 is allowed); an unvisited context's λ
     after one round lies between 0 and the visited context's new value."""
     space = C.suite_contexts(LIFT).space
     constraint = C.NetworkConstraint(space)
     key = jax.random.PRNGKey(0)
-    with pytest.raises(ValueError, match="cannot start at 0"):
-        constraint.initial_multipliers(0.0, key)
+    with pytest.raises(ValueError, match="cannot start at -0.1"):
+        constraint.initial_multipliers(-0.1, key)
+    zero = constraint.initial_multipliers(0.0, key)
+    np.testing.assert_array_equal(np.asarray(constraint.multipliers_at(zero, jnp.zeros((1, 4)))), [0.0])
     multipliers = constraint.initial_multipliers(0.5, key)
     state_extras = {C.TRANSITION_CONTEXT_KEY: jnp.ones((64, 8, 4))}
     updated, _ = constraint.update(multipliers, jnp.full((64, 8), 2.0), state_extras, budget_per_step=1.0, rate=0.25)
     visited = float(constraint.multipliers_at(updated, jnp.ones((1, 4)))[0])
     unvisited = float(constraint.multipliers_at(updated, jnp.zeros((1, 4)))[0])
     assert 0.0 < unvisited < visited
+
+
+def test_the_multiplier_network_decays_to_zero_under_sparse_safe_costs_and_wakes_up_at_once(goal_point: C.SuiteContexts) -> None:
+    """A strictly safe context (mean episode cost 20 < threshold 25) with sparse 3.0 collisions at rate 10
+    decays cleanly to λ = 0 with no Jensen floor; after 50 zero-cost rounds, one unsafe round wakes λ up
+    immediately to match the scalar integrator."""
+    from training.agents.ppo_lag.constraint import ScalarConstraint
+
+    space = goal_point.space
+    constraint, scalar = C.NetworkConstraint(space), ScalarConstraint()
+    threshold_per_step, rate = 0.025, 10.0
+    context = space.encode(hazard_count=4, drag=1.0)
+    extras = {C.TRANSITION_CONTEXT_KEY: jnp.tile(context, (4096, 1))}
+    update = jax.jit(lambda m, c: constraint.update(m, c, extras, threshold_per_step, rate))
+
+    rng = np.random.default_rng(0)
+    multipliers = constraint.initial_multipliers(0.1, jax.random.PRNGKey(0))
+    p_safe_hit = (20.0 / 1000.0) / 3.0
+    for _ in range(40):
+        costs = jnp.asarray((rng.random(4096) < p_safe_hit).astype(np.float32) * 3.0)
+        multipliers, _ = update(multipliers, costs)
+    assert float(constraint.multipliers_at(multipliers, context[None])[0]) == 0.0
+
+    # Stay completely safe for 50 rounds, then violate for 1 round: must wake up immediately
+    scalar_state = scalar.initial_multipliers(0.0, jax.random.PRNGKey(0))
+    for _ in range(50):
+        multipliers, _ = update(multipliers, jnp.zeros(4096, dtype=jnp.float32))
+    assert float(constraint.multipliers_at(multipliers, context[None])[0]) == 0.0
+    unsafe_costs = jnp.full(4096, 0.045, dtype=jnp.float32)  # mean episode cost 45 > 25
+    multipliers, _ = update(multipliers, unsafe_costs)
+    scalar_state, _ = scalar.update(scalar_state, unsafe_costs, {}, threshold_per_step, rate)
+    assert float(constraint.multipliers_at(multipliers, context[None])[0]) == pytest.approx(float(scalar_state[0]), abs=0.03)
 
 
 def test_the_multiplier_network_holds_contexts_of_safe_goal_point_apart_by_hazard_count_and_by_drag(goal_point: C.SuiteContexts) -> None:
