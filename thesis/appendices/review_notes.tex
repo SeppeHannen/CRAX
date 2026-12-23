@@ -8,15 +8,15 @@
 \newcounter{reviewnote}
 \newcommand{\rnote}[1]{\par\refstepcounter{reviewnote}\textbf{N\thereviewnote. #1}\ }
 
-These notes are for you and not for the reader of the thesis. They list the decisions that are still open, what the code needs before the experiments can run, what I changed in your introduction, where the design deviates from earlier plans, and what I could not verify. They describe the thesis as it stands on 21 December 2026. The history of the changes is not kept here. The line \verb|\reviewnotesfalse| in \texttt{thesis.tex} removes them. The notes are numbered so that you can answer by number.
+These notes are for you and not for the reader of the thesis. They list the decisions that are still open, what I changed in your introduction, where the design deviates from earlier plans, and what I could not verify. They describe the thesis as it stands on 21 December 2026. The history of the changes is not kept here. The line \verb|\reviewnotesfalse| in \texttt{thesis.tex} removes them. The notes are numbered so that you can answer by number.
 
 \section*{Decisions that I need from you}
 
-\rnote{Hazards and goal.}\label{note:hazards} The thesis follows your introduction and your earlier draft. A context is a pair of a drag and a hazard count of at most 20, there are two kinds of hazards (12 flat discs and 8 solid cylinders), and the goal has a fixed radius (Section~\ref{section:environment}, Appendix~\ref{appendix:implementation}). The code on the branch \texttt{generalization} (commit \texttt{3786d1f}) differs: it has four kinds of hazards (it adds 6 flat squares and 4 solid cubes), it draws the goal radius for every episode from $[0.14, 0.22]$\,m, and its context has six coordinates, namely the four counts, the goal radius and the drag. Is the two-dimensional context of the thesis the one you want to run? If so, the code needs a protocol with discs and cylinders only and a fixed goal radius. The radius of 0.18\,m in Appendix~\ref{appendix:implementation} is the value of the middle difficulty level of the code and is marked with a TODO.
+\rnote{Hazards and goal.}\label{note:hazards} Settled. The code has the context of the thesis: a pair of a drag and a hazard count of at most 20, with 12 flat discs, 8 solid cylinders and a fixed goal radius of 0.2\,m (Section~\ref{section:environment}, Appendix~\ref{appendix:implementation}).
 
-\rnote{What the policy of \Ftwo{} receives.}\label{note:input} In the thesis the context input of \Ftwo{} is the pair of the drag and the hazard count. In the code the drag is registered as hidden (\path{training/contexts/registry.py}, line 542). A policy that is told the context therefore receives the four hazard counts and the goal radius, and never the drag. The experiments need the drag and the hazard count as the only context inputs.
+\rnote{What the policy of \Ftwo{} receives.}\label{note:input} Settled. In the code, the policy of \Ftwo{} receives the drag and the hazard count, and nothing else of the context.
 
-\rnote{\scg{}.}\label{note:scg} This is the least settled part of the design. The code does not implement it. \citet{koprulu2025} state the method for continuous contexts and a cost threshold of zero, and they leave implementation details open, among them the size of the context buffer and the regressor. Section~\ref{section:training-distributions} and Appendix~\ref{appendix:implementation} describe my adaptation, and Appendix~\ref{appendix:tuning} tunes one of its parameters. Dr.~Sim\~ao is a co-author of the method, so I suggest that you go through the adaptation with him before you implement it. If \scg{} costs too much to implement, RQ2 can be answered with \plr{} alone. Dropping the configurations T5 and T6 removes 24 training runs, and the introduction would then name one curriculum instead of two.
+\rnote{\scg{}.}\label{note:scg} The code implements it. You decided each open choice on 23 December 2026; \path{docs/scg_choices.md} lists them, and Appendix~\ref{appendix:implementation} describes the result, including the one change to the method (which failures count in the estimates). Dr.~Sim\~ao is a co-author of the method, so ask him to check these choices with the full draft.
 
 \rnote{Number of seeds.}\label{note:seeds} The design uses 12 seeds for each configuration and costs about 76{,}500 of the 100{,}000 SBU. \citet{agarwal2021} report that bootstrap intervals for a single task need 20 to 30 runs, so the intervals from 12 runs will tend to be too narrow, and Section~\ref{section:measures} says so. One more seed for all eight configurations costs about 4{,}600 SBU, training and evaluation included, so 16 seeds would cost about 95{,}000 SBU. I kept 12 seeds so that 24\% of the budget remains for failed and repeated runs.
 
@@ -40,17 +40,7 @@ These notes are for you and not for the reader of the thesis. They list the deci
 
 \section*{What the code needs before the experiments can run}
 
-The file \path{notes/facts_implementation.md} in the project folder lists the files and lines behind each item.
-\begin{enumerate}
-    \item A protocol for the context space of Section~\ref{section:contexts}: 178 training cells, 420 evaluation contexts, two hazard kinds (flat discs and solid cylinders), a fixed goal radius (N\ref{note:hazards}), and the uniform distribution over the training cells as the target distribution. The two reference policies train on all 420 cells. The protocols of the fork do not vary the drag and the hazard count together, and the protocol for hazard counts draws tuples of counts uniformly, not totals.
-    \item The drag and the hazard count as the context input of the policy (N\ref{note:input}).
-    \item Experiment definitions with the multiplier network. The generalization experiments are defined for the scalar and the additive multiplier only (\path{scripts/experiments/generalization.py}).
-    \item A seed of the multiplier network that follows the seed of the run. It is the same in every run at present.
-    \item \scg{} (N\ref{note:scg}), \plr{} with cells as levels (N\ref{note:plr}), and CLI flags for the \plr{} hyperparameters ($p, \beta, \rho$, currently hardcoded) to run stage-2 tuning.
-    \item Evaluation at fixed cell midpoints $\Gall$ (currently \path{training/score.py} samples drag uniformly within each cell), scoring of the nine earlier checkpoints for E2 (currently only the latest checkpoint is scored), and the evaluations with a wrong context input and with changing drag (E3 and E4 in Appendix~\ref{appendix:evaluation}). E4 needs a drag that changes at every time step of an episode: a random walk reflected at the ends of a drag range, with the same walks for all policies.
-    \item Logging after every training round: the value of the multiplier network at the 178 evaluation contexts of $\Gtrain$, and, as a diagnostic, the number of episodes sampled in each cell.
-    \item The standard deviation of the episode cost for every evaluation context. The score tables store means only, and the rule for a violated context of Section~\ref{section:measures} needs the spread. The calibration check (Appendix~\ref{appendix:calibration}) also needs the cost of every episode.
-\end{enumerate}
+Nothing that this list named is missing any more: every item is built and reviewed. \path{docs/README.md} describes each part, and \path{docs/PLAN.md} lists what remains before the first result run.
 
 \section*{Substantive changes to your introduction}
 

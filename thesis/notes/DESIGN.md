@@ -193,6 +193,3 @@ Do not reopen these unasked.
    saves about 7,800 SBU.
 2. 56 of the 1,958 combinations of E3 repeat E1: at the edge of the context space an input error is set to the
    nearest value inside it, which then equals the true input.
-3. The thesis and the code disagree on the context: see notes N1 and N2 in `appendices/review_notes.tex`.
-4. What the code still needs before the experiments can run: `appendices/review_notes.tex`, section "What the code
-   needs before the experiments can run", with the code locations in `notes/facts_implementation.md`.

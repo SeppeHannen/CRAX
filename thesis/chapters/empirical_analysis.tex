@@ -64,7 +64,7 @@ with cost threshold $d = 25$ as in the upstream benchmark \citep{tomilin2026crax
     \label{fig:safe_goal_point}
 \end{figure}
 
-Each episode is parameterized by a two-dimensional context $x = (\drag, h)$ in $X = [0.5, 1.5] \times \{0, 1, \dots, 20\}$. The \textbf{drag} $\drag$ scales translational damping ($\drag = 1.00$ is the benchmark default): lower drag lets the robot reach higher speeds and increases its stopping distance nearly eightfold from $\drag = 1.50$ to $\drag = 0.50$ (Table~\ref{tab:drag-effect}). The \textbf{hazard count} $h$ sets the number of hazards placed in the arena, with the split between flat discs and solid cylinders and all object positions sampled freshly at every reset. The two coordinates instantiate the two motivations for multi-task CRL from Chapter~\ref{ch:introduction}: drag varies the transition kernel $P_x$ (an uncertain physical property that must be estimated at deployment), whereas hazard count varies the initial state distribution $P_x^0$ (genuinely diverse deployment workspaces). Because exact layouts remain random inside $P_x^0$, the per-context constraint bounds expected cost over layouts for every $(\drag, h)$ (Section~\ref{section:constraint-scope}).
+Each episode is parameterized by a two-dimensional context $x = (\drag, h)$ in $X = [0.5, 1.5] \times \{0, 1, \dots, 20\}$. The \textbf{drag} $\drag$ scales translational damping ($\drag = 1.00$ is the benchmark default): lower drag lets the robot reach higher speeds and increases its stopping distance about sevenfold from $\drag = 1.50$ to $\drag = 0.50$ (Table~\ref{tab:drag-effect}). The \textbf{hazard count} $h$ sets the number of hazards placed in the arena, with the split between flat discs and solid cylinders and all object positions sampled freshly at every reset. The two coordinates instantiate the two motivations for multi-task CRL from Chapter~\ref{ch:introduction}: drag varies the transition kernel $P_x$ (an uncertain physical property that must be estimated at deployment), whereas hazard count varies the initial state distribution $P_x^0$ (genuinely diverse deployment workspaces). Because exact layouts remain random inside $P_x^0$, the per-context constraint bounds expected cost over layouts for every $(\drag, h)$ (Section~\ref{section:constraint-scope}).
 
 \begin{table}[ht]
     \centering
@@ -72,11 +72,11 @@ Each episode is parameterized by a two-dimensional context $x = (\drag, h)$ in $
         \toprule
         Drag $\drag$ & 0.50 & 0.75 & 1.00 & 1.50 \\
         \midrule
-        Speed after 1.6\,s at full thrust (m/s) & 2.35 & 1.80 & 1.43 & 0.99 \\
-        Distance to stop from that speed (m) & 2.6 & 1.4 & 0.74 & 0.34 \\
+        Speed after 1.6\,s at full thrust (m/s) & 2.32 & 1.78 & 1.42 & 0.99 \\
+        Distance to stop from that speed (m) & 2.49 & 1.28 & 0.77 & 0.36 \\
         \bottomrule
     \end{tabular}
-    \caption[Effect of the drag on the motion of the robot]{Effect of drag on the robot's motion, measured in simulation without hazards. From the highest to the lowest drag, the stopping distance grows by nearly a factor of eight.}
+    \caption[Effect of the drag on the motion of the robot]{Effect of drag on the robot's motion, measured in simulation without hazards. From the highest to the lowest drag, the stopping distance grows by about a factor of seven.}
     \label{tab:drag-effect}
 \end{table}
 
@@ -157,7 +157,7 @@ In each training round, PPO updates the policy using the clipped objective~\eqre
 
 \subsection{Training distributions}\label{section:training-distributions}
 
-The target distribution $\mu$ is uniform over $\Xtrain$ (equivalently, choosing a training cell uniformly at random and drawing $\drag$ uniformly inside its band, whereas reference configurations T7 and T8 sample uniformly over all of $X$). We compare three training distributions. Under \uniform{} sampling, every episode draws its context from $\mu$. Under \plr{} (Section~\ref{section:plr}), the 178 training cells act as discrete levels scored each round by mean unstandardized absolute reward advantage~\eqref{eq:plr-score}. At each episode reset, \plr{} replays a scored cell with tuned probability $p$ and samples from $\mu$ otherwise. Under \scg{} (Section~\ref{section:scg}), training initializes uniformly on the 14 hazard-free training cells ($h = 0$), scales contexts to $[0, 1]^2$, maps proposed contexts to the nearest cell midpoint in $\Gtrain$, and updates $q_k$ once per round toward contexts estimated to satisfy $\tilde{d} = 30$ and a stage-1 calibrated return threshold $\zeta$.
+The target distribution $\mu$ is uniform over $\Xtrain$ (equivalently, choosing a training cell uniformly at random and drawing $\drag$ uniformly inside its band, whereas reference configurations T7 and T8 sample uniformly over all of $X$). We compare three training distributions. Under \uniform{} sampling, every episode draws its context from $\mu$. Under \plr{} (Section~\ref{section:plr}), the 178 training cells act as discrete levels scored each round by mean unstandardized absolute reward advantage~\eqref{eq:plr-score}. At each episode reset, \plr{} replays a scored cell with tuned probability $p$ and samples from $\mu$ otherwise. Under \scg{} (Section~\ref{section:scg}), training initializes uniformly on the 14 hazard-free training cells ($h = 0$), scales contexts to $[0, 1]^2$, and updates $q_k$ once per round to the distribution over the 178 training cells that is closest to $\mu$ among those allowed by~\eqref{eq:scg-update}, with cells estimated to satisfy $\tilde{d} = 30$ and a stage-1 calibrated return threshold $\zeta$.
 
 On full-support distributions $q_k$, Section~\ref{section:curriculum-disturbance} shows that \Ftwo{}'s unrestricted saddle points stay invariant while \Fthree{}'s can shift. By contrast, any context assigned zero probability throughout training drops out of~\eqref{eq:q-weighted-lagrangian} for both formulations (Proposition~\ref{prop:f2-invariance} and Remark~\ref{rem:saddle-point-general}). Exact parallel-environment adaptations for \plr{} and \scg{} are detailed in Appendix~\ref{appendix:implementation}.
 
@@ -245,8 +245,6 @@ Because $\lambda_k$ is logged on $\Gtrain$ after every round, $S(\lambda)$ requi
 Every configuration runs across 12 independent seeds. Each measure is computed per run first and aggregated across seeds via the \textbf{interquartile mean} (the mean of the six middle sorted values, ranks 4 to 9) with a 95\% percentile bootstrap interval from 10,000 resamples \citep{agarwal2021}. Intervals appear in brackets below estimates in tables and as bars or bands in figures, reflecting estimator uncertainty rather than run-to-run spread. Within-run changes (wrong context input, changing drag) are computed per run before aggregation, whereas cross-configuration differences, ratios, and interactions resample each configuration's 12 runs independently (reporting $\operatorname{SR}$ differences in percentage points).
 
 A configuration \textbf{respects the constraints} on $\mathcal{G}$ if its 95\% across-run bootstrap interval for $\operatorname{SR}$ does not lie entirely below the reference value. Full decision rules (excluding zero for differences, and excluding one for ratios) appear in Appendix~\ref{appendix:protocol}. Because 12-run bootstrap intervals may under-cover \citep{agarwal2021}, every decision is reported alongside its interval.
-
-For each situation that a reader can face, the measures lead to \textbf{advice} on which formulation to use. If only one formulation respects the constraints, the advice is to use that one. If both do, the advice is to use the one with the higher mean return. If neither does, neither is safe, and the advice only names the one with the lower excess violation. A difference in mean return or excess violation counts if its 95\% interval excludes zero. Otherwise there is no clear difference, which does not show that the two formulations are equal. Chapter~\ref{chapter:conclusions} gives the advice for each situation.
 
 \section{RQ1: Training contexts and context estimation error}\label{section:rq1}
 
