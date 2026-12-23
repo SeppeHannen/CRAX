@@ -17,6 +17,12 @@ nowhere, so SCG gets there in three phases, told apart by which episodes the suc
 In phases 1 and 2, q⁺ explores around the kept episodes with Gaussian noise that shrinks as they
 near the threshold; in phase 3 it is the kept episodes.
 
+The return and cost of a cell are estimated from the success buffer and the failure buffer together,
+which holds the most recent episodes that were no success. Both must cover the same period in every
+cell: the success buffer keeps a limited number of episodes per cell, so beside failures from long ago a
+cell that has become safe would still look unsafe. So when a success is discarded, the failures of
+its cell from before the oldest success that is left there are discarded too.
+
 The paper is for a continuous context space and episodes that end within one iteration. What is
 different here, and what the paper leaves open, is listed in ``docs/scg_choices.md``.
 
@@ -36,8 +42,9 @@ import jax.numpy as jnp
 import numpy as np
 from flax import struct
 
+from training.contexts import gaussian_process
 from training.contexts.cells import CellSet
-from training.contexts.rollout import CompletedEpisodes, RoundRollout
+from training.contexts.rollout import RoundRollout
 from training.contexts.space import Contexts, ContextSpace
 from training.contexts.statistics import EpisodeStatistic
 from training.contexts.transport import nearest_distribution, nearest_selection, wasserstein_distance
@@ -54,10 +61,9 @@ class Phase(enum.IntEnum):
 class Step(enum.IntEnum):
     """How the distribution now in force was chosen."""
 
-    KEPT = 0  # unchanged: nothing to go by yet
+    KEPT = 0  # unchanged: no whole episode has ended in the round
     PROGRAM = 1  # the nearest distribution to μ that meets both conditions
-    PROJECTED = 2  # no distribution meets both: the source distribution moved to the nearest feasible cells
-    SOURCE = 3  # no cell is feasible: the source distribution itself
+    SOURCE = 2  # no distribution meets both conditions: the source distribution itself
 
 
 class SafeCurriculumFlags(Protocol):
@@ -78,14 +84,12 @@ class SafeCurriculumSettings:
     return_threshold: float  # ζ, in goals per episode (calibrated on the first tuning stage)
     episode_length: int  # only episodes this long count: the first one of every environment is cut short
     cost_threshold: float = 30.0  # d̃
-    successes_per_cell: int = 12  # the size of the success buffer, per cell
-    estimate_rounds: int = 13  # return and cost of a cell are estimated from the episodes of this many last rounds
-    estimate_bandwidth: float = 0.025  # the width of the kernel of those estimates, in scaled distance
+    successes_per_cell: int = 12  # the size of the success buffer, per cell; the failure buffer is as large
     secondary_weight: float = 0.25  # the weight the other quantity has in phases 1 and 2 (the paper's 1 − α)
     annealing_rounds: int = 10  # the rounds over which it gets that weight in phase 1 and loses it in phase 2
 
     def __post_init__(self) -> None:
-        for name in ("distance_bound", "estimate_bandwidth", "episode_length", "successes_per_cell", "estimate_rounds", "annealing_rounds"):
+        for name in ("distance_bound", "episode_length", "successes_per_cell", "annealing_rounds"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be > 0, got {getattr(self, name)}")
         if not 0.0 <= self.secondary_weight <= 1.0:
@@ -99,19 +103,26 @@ class SafeCurriculumSettings:
 
 
 @struct.dataclass
+class StoredEpisodes:
+    """A buffer of ``B`` rows, an episode each; the used rows come first."""
+
+    cells: jax.Array  # [B] int32: the cell of the episode's context; EMPTY where unused
+    returns: jax.Array  # [B] float32
+    costs: jax.Array  # [B] float32
+    rounds: jax.Array  # [B] int32: the round the episode ended in
+
+
+@struct.dataclass
 class SafeCurriculumParameters:
-    """The training distribution, and what the next update reads. ``B`` rows in the success
-    buffer, ``W`` rounds in the window of the estimates, ``K`` cells."""
+    """The training distribution, and what the next update reads. ``K`` cells."""
 
     probabilities: jax.Array  # [K] float32: the training distribution over the cells
     phase: jax.Array  # scalar int32: a Phase
     rounds_in_phase: jax.Array  # scalar int32: updates made in this phase
-    success_cells: jax.Array  # [B] int32: the cell of each kept episode; EMPTY where unused
-    success_returns: jax.Array  # [B] float32
-    success_costs: jax.Array  # [B] float32
-    window_episodes: jax.Array  # [W, K] int32: episodes that ended in each cell in each of the last rounds
-    window_returns: jax.Array  # [W, K] float32: the sum of their returns
-    window_costs: jax.Array  # [W, K] float32: the sum of their costs
+    successes: StoredEpisodes  # the success buffer
+    failures: StoredEpisodes  # the failure buffer
+    return_model: jax.Array  # [3] float32: the raw hyperparameters of the regression of the return
+    cost_model: jax.Array  # [3] float32: those of the regression of the cost
     lowest_return: jax.Array  # scalar float32: of any episode so far
     highest_cost: jax.Array  # scalar float32: of any episode so far
     feasible: jax.Array  # [K] bool: the cells estimated to meet both thresholds
@@ -119,22 +130,41 @@ class SafeCurriculumParameters:
 
 
 @dataclasses.dataclass(frozen=True)
-class _SuccessBuffer:
-    """The kept episodes: a row each."""
+class _Episodes:
+    """Whole episodes on the host: a row each."""
 
     cells: np.ndarray
     returns: np.ndarray
     costs: np.ndarray
+    rounds: np.ndarray
+
+    @classmethod
+    def from_buffer(cls, buffer: StoredEpisodes) -> "_Episodes":
+        used = np.asarray(buffer.cells) != EMPTY
+        return cls(
+            np.asarray(buffer.cells)[used], np.asarray(buffer.returns, np.float64)[used],
+            np.asarray(buffer.costs, np.float64)[used], np.asarray(buffer.rounds)[used],
+        )
+
+    def to_buffer(self, size: int) -> StoredEpisodes:
+        def padded(values: np.ndarray, fill: float, dtype: jnp.dtype) -> jax.Array:
+            row = np.full(size, fill)
+            row[: self.size] = values
+            return jnp.asarray(row, dtype)
+
+        return StoredEpisodes(
+            padded(self.cells, EMPTY, jnp.int32), padded(self.returns, 0.0, jnp.float32), padded(self.costs, 0.0, jnp.float32), padded(self.rounds, 0, jnp.int32)
+        )
 
     @property
     def size(self) -> int:
         return int(self.cells.size)
 
-    def rows(self, rows: np.ndarray) -> "_SuccessBuffer":
-        return _SuccessBuffer(self.cells[rows], self.returns[rows], self.costs[rows])
+    def rows(self, rows: np.ndarray) -> "_Episodes":
+        return _Episodes(self.cells[rows], self.returns[rows], self.costs[rows], self.rounds[rows])
 
-    def joined(self, other: "_SuccessBuffer") -> "_SuccessBuffer":
-        return _SuccessBuffer(*(np.concatenate([getattr(self, f.name), getattr(other, f.name)]) for f in dataclasses.fields(self)))
+    def joined(self, other: "_Episodes") -> "_Episodes":
+        return _Episodes(*(np.concatenate([getattr(self, f.name), getattr(other, f.name)]) for f in dataclasses.fields(self)))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -180,17 +210,16 @@ class SafeCurriculum:
     # ---- the interface of a ContextDistribution ------------------------------ #
 
     def initialise(self) -> SafeCurriculumParameters:
-        window = (self.settings.estimate_rounds, self.cells.size)
+        empty = _Episodes(*(np.zeros(0) for _ in dataclasses.fields(_Episodes))).to_buffer(self.buffer_size)
+        untrained_model = jnp.zeros(gaussian_process.HYPERPARAMETERS, jnp.float32)
         return SafeCurriculumParameters(
             probabilities=jnp.asarray(self.initial_cells / self.initial_cells.sum(), jnp.float32),
             phase=jnp.asarray(Phase.SAFETY, jnp.int32),
             rounds_in_phase=jnp.asarray(0, jnp.int32),
-            success_cells=jnp.full((self.buffer_size,), EMPTY, jnp.int32),
-            success_returns=jnp.zeros((self.buffer_size,), jnp.float32),
-            success_costs=jnp.zeros((self.buffer_size,), jnp.float32),
-            window_episodes=jnp.zeros(window, jnp.int32),
-            window_returns=jnp.zeros(window, jnp.float32),
-            window_costs=jnp.zeros(window, jnp.float32),
+            successes=empty,
+            failures=empty,
+            return_model=untrained_model,
+            cost_model=untrained_model,
             lowest_return=jnp.asarray(jnp.inf, jnp.float32),
             highest_cost=jnp.asarray(-jnp.inf, jnp.float32),
             feasible=jnp.zeros((self.cells.size,), bool),
@@ -201,40 +230,28 @@ class SafeCurriculum:
         return self.cells.sample(parameters.probabilities, key, n)
 
     def update(self, parameters: SafeCurriculumParameters, rollout: RoundRollout) -> SafeCurriculumParameters:
-        ended = self._whole_episodes(rollout.completed_episodes)
-        window_episodes, window_returns, window_costs = self._window_with(parameters, ended)
+        ended = self._whole_episodes(rollout)
         if ended.size == 0:
-            return parameters.replace(
-                window_episodes=jnp.asarray(window_episodes, jnp.int32), window_returns=jnp.asarray(window_returns, jnp.float32),
-                window_costs=jnp.asarray(window_costs, jnp.float32), step=jnp.asarray(Step.KEPT, jnp.int32),
-            )
+            return parameters.replace(step=jnp.asarray(Step.KEPT, jnp.int32))
         lowest_return = min(float(parameters.lowest_return), float(ended.returns.min()))
         highest_cost = max(float(parameters.highest_cost), float(ended.costs.max()))
         phase, rounds_in_phase = Phase(int(parameters.phase)), int(parameters.rounds_in_phase)
 
-        buffer = self._kept(phase, self._buffer_of(parameters), ended)
+        successes, failures = self._buffers_with(phase, _Episodes.from_buffer(parameters.successes), _Episodes.from_buffer(parameters.failures), ended)
         # The noise of phases 1 and 2 is seeded by the round's episodes: they differ between runs with different seeds.
         generator = np.random.default_rng([rollout.round_index, zlib.crc32(rollout.completed_episodes.contexts.tobytes())])
-        source = self._source(phase, buffer, rounds_in_phase, lowest_return, highest_cost, generator)
-        feasible = self._feasible(window_episodes, window_returns, window_costs)
-        probabilities, step = self._next_distribution(source, feasible, np.asarray(parameters.probabilities, dtype=np.float64))
-        following = self._phase_after(phase, buffer)
-
-        def padded(values: np.ndarray, fill: float, dtype: jnp.dtype) -> jax.Array:
-            row = np.full(self.buffer_size, fill)
-            row[: buffer.size] = values
-            return jnp.asarray(row, dtype)
-
+        source = self._source(phase, successes, rounds_in_phase, lowest_return, highest_cost, generator)
+        feasible, return_model, cost_model = self._feasible(successes.joined(failures), parameters.return_model, parameters.cost_model)
+        probabilities, step = self._next_distribution(source, feasible)
+        following = self._phase_after(phase, successes)
         return SafeCurriculumParameters(
             probabilities=jnp.asarray(probabilities, jnp.float32),
             phase=jnp.asarray(following, jnp.int32),
             rounds_in_phase=jnp.asarray(rounds_in_phase + 1 if following == phase else 0, jnp.int32),
-            success_cells=padded(buffer.cells, EMPTY, jnp.int32),
-            success_returns=padded(buffer.returns, 0.0, jnp.float32),
-            success_costs=padded(buffer.costs, 0.0, jnp.float32),
-            window_episodes=jnp.asarray(window_episodes, jnp.int32),
-            window_returns=jnp.asarray(window_returns, jnp.float32),
-            window_costs=jnp.asarray(window_costs, jnp.float32),
+            successes=successes.to_buffer(self.buffer_size),
+            failures=failures.to_buffer(self.buffer_size),
+            return_model=jnp.asarray(return_model, jnp.float32),
+            cost_model=jnp.asarray(cost_model, jnp.float32),
             lowest_return=jnp.asarray(lowest_return, jnp.float32),
             highest_cost=jnp.asarray(highest_cost, jnp.float32),
             feasible=jnp.asarray(feasible),
@@ -249,55 +266,64 @@ class SafeCurriculum:
             "feasible_cells": float(np.asarray(parameters.feasible).mean()),
             "sampled_cells": float((probabilities > 0.0).mean()),
             "distance_to_target": wasserstein_distance(probabilities, self._target, self._squared_distances),
-            "success_buffer": float((np.asarray(parameters.success_cells) != EMPTY).mean()),
+            "success_buffer": float((np.asarray(parameters.successes.cells) != EMPTY).mean()),
+            "failure_buffer": float((np.asarray(parameters.failures.cells) != EMPTY).mean()),
         }
 
     # ---- the parts of an update ----------------------------------------------- #
 
-    def _whole_episodes(self, episodes: CompletedEpisodes) -> _SuccessBuffer:
+    def _whole_episodes(self, rollout: RoundRollout) -> _Episodes:
         """The round's episodes that ran their full length. A partial one has too low a cost and
         would count as safe."""
+        episodes = rollout.completed_episodes
         whole = episodes.lengths == self.settings.episode_length
-        return _SuccessBuffer(self.cells.cell_of(episodes.contexts[whole]), episodes.returns[whole].astype(np.float64), episodes.costs[whole].astype(np.float64))
-
-    def _buffer_of(self, parameters: SafeCurriculumParameters) -> _SuccessBuffer:
-        cells = np.asarray(parameters.success_cells)
-        used = cells != EMPTY
-        return _SuccessBuffer(cells[used], np.asarray(parameters.success_returns, np.float64)[used], np.asarray(parameters.success_costs, np.float64)[used])
-
-    def _window_with(self, parameters: SafeCurriculumParameters, ended: _SuccessBuffer) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """The per-cell counts and sums with this round's row added and the oldest dropped."""
-        rows = (
-            np.bincount(ended.cells, minlength=self.cells.size),
-            np.bincount(ended.cells, weights=ended.returns, minlength=self.cells.size),
-            np.bincount(ended.cells, weights=ended.costs, minlength=self.cells.size),
+        return _Episodes(
+            self.cells.cell_of(episodes.contexts[whole]), episodes.returns[whole].astype(np.float64), episodes.costs[whole].astype(np.float64),
+            np.full(int(whole.sum()), rollout.round_index),
         )
-        windows = (parameters.window_episodes, parameters.window_returns, parameters.window_costs)
-        episodes, returns, costs = (np.concatenate([np.asarray(window)[1:], row[None]]) for window, row in zip(windows, rows))
-        return episodes, returns, costs
 
-    def _is_success(self, buffer: _SuccessBuffer) -> np.ndarray:
-        return (buffer.returns >= self.settings.return_threshold) & (buffer.costs <= self.settings.cost_threshold)
+    def _is_success(self, episodes: _Episodes) -> np.ndarray:
+        return (episodes.returns >= self.settings.return_threshold) & (episodes.costs <= self.settings.cost_threshold)
 
-    def _kept(self, phase: Phase, buffer: _SuccessBuffer, ended: _SuccessBuffer) -> _SuccessBuffer:
-        """The success buffer after the round (module docstring)."""
+    def _buffers_with(self, phase: Phase, successes: _Episodes, failures: _Episodes, ended: _Episodes) -> Tuple[_Episodes, _Episodes]:
+        """The success and the failure buffer after the round (module docstring)."""
         if phase == Phase.TARGET:
-            successes = buffer.rows(self._is_success(buffer)).joined(ended.rows(self._is_success(ended)))
-            if successes.size <= self.buffer_size:
-                return successes
-            keep = nearest_selection(np.bincount(successes.cells, minlength=self.cells.size), self.settings.successes_per_cell, self._squared_distances)
-            newest_first = np.arange(successes.size)[::-1]
-            order = newest_first[np.argsort(successes.cells[newest_first], kind="stable")]
-            place_in_cell = np.arange(order.size) - np.searchsorted(successes.cells[order], successes.cells[order])
-            return successes.rows(np.sort(order[place_in_cell < keep[successes.cells[order]]]))
-        # phases 1 and 2: an episode enters when it is at least as good as the median, and the best ones stay
-        badness = (lambda some: some.costs) if phase == Phase.SAFETY else (lambda some: -some.returns)
-        if buffer.size:
-            ended = ended.rows(badness(ended) <= np.median(badness(buffer)))
-        candidates = buffer.joined(ended)
-        return candidates.rows(np.argsort(badness(candidates), kind="stable")[: self.buffer_size])
+            succeeded = self._is_success(ended)
+            failures = failures.joined(ended.rows(~succeeded))
+            successes, thinned_cells = self._with_new_successes(successes, ended.rows(succeeded))
+            failures = failures.rows(~self._outdated(failures, successes, thinned_cells))
+        else:
+            # an episode enters when it is at least as good as the median, and the best ones stay
+            badness = (lambda some: some.costs) if phase == Phase.SAFETY else (lambda some: -some.returns)
+            enters = badness(ended) <= np.median(badness(successes)) if successes.size else np.ones(ended.size, dtype=bool)
+            failures = failures.joined(ended.rows(~enters))
+            candidates = successes.joined(ended.rows(enters))
+            successes = candidates.rows(np.argsort(badness(candidates), kind="stable")[: self.buffer_size])
+        return successes, failures.rows(np.arange(failures.size)[-self.buffer_size :])
 
-    def _phase_after(self, phase: Phase, buffer: _SuccessBuffer) -> Phase:
+    def _with_new_successes(self, stored: _Episodes, new: _Episodes) -> Tuple[_Episodes, np.ndarray]:
+        """The success buffer of phase 3 with the ``new`` successes, and the cells ``[K]`` of bool in
+        which a success had to go for lack of room. Episodes left from phase 2 that are no success
+        are replaced first, the lowest returns before the others. Among the successes, those
+        nearest to μ stay, and of a cell the newest."""
+        unsuccessful = np.flatnonzero(~self._is_success(stored))
+        replaced = unsuccessful[np.argsort(stored.returns[unsuccessful], kind="stable")[: new.size]]
+        episodes = stored.rows(np.setdiff1d(np.arange(stored.size), replaced)).joined(new)
+        if episodes.size <= self.buffer_size:
+            return episodes, np.zeros(self.cells.size, dtype=bool)
+        available = np.bincount(episodes.cells, minlength=self.cells.size)
+        keep = nearest_selection(available, self.settings.successes_per_cell, self._squared_distances)
+        order = np.lexsort((-episodes.rounds, episodes.cells))  # by cell, the newest first
+        place_in_cell = np.arange(order.size) - np.searchsorted(episodes.cells[order], episodes.cells[order])
+        return episodes.rows(np.sort(order[place_in_cell < keep[episodes.cells[order]]])), keep < available
+
+    def _outdated(self, failures: _Episodes, successes: _Episodes, thinned_cells: np.ndarray) -> np.ndarray:
+        """``[N]`` of bool: the failures in ``thinned_cells`` that ended before the oldest success left in their cell."""
+        oldest_success = np.full(self.cells.size, np.iinfo(np.int64).max)
+        np.minimum.at(oldest_success, successes.cells, successes.rounds)
+        return thinned_cells[failures.cells] & (failures.rounds < oldest_success[failures.cells])
+
+    def _phase_after(self, phase: Phase, buffer: _Episodes) -> Phase:
         if phase == Phase.SAFETY and np.median(buffer.costs) <= self.settings.cost_threshold:
             return Phase.PERFORMANCE
         if phase == Phase.PERFORMANCE and np.median(buffer.returns) >= self.settings.return_threshold:
@@ -305,12 +331,12 @@ class SafeCurriculum:
         return phase
 
     def _source(
-        self, phase: Phase, buffer: _SuccessBuffer, rounds_in_phase: int, lowest_return: float, highest_cost: float, generator: np.random.Generator
-    ) -> Optional[np.ndarray]:
-        """``[K]``: q⁺, or ``None`` while phase 3 has no success to build it from."""
+        self, phase: Phase, buffer: _Episodes, rounds_in_phase: int, lowest_return: float, highest_cost: float, generator: np.random.Generator
+    ) -> np.ndarray:
+        """``[K]``: q⁺."""
         if phase == Phase.TARGET:
             counts = np.bincount(buffer.cells, minlength=self.cells.size)
-            return counts / counts.sum() if buffer.size else None
+            return counts / counts.sum()
         annealed = self.settings.secondary_weight * min(1.0, rounds_in_phase / self.settings.annealing_rounds)
         by_cost = _shares(np.median(buffer.costs) - buffer.costs)
         by_return = _shares(buffer.returns - np.median(buffer.returns))
@@ -328,32 +354,23 @@ class SafeCurriculum:
         nearest_cell = ((proposals[:, None] - self._positions[None]) ** 2).sum(axis=-1).argmin(axis=1)
         return np.bincount(nearest_cell, minlength=self.cells.size) / self.buffer_size
 
-    def _feasible(self, episodes: np.ndarray, returns: np.ndarray, costs: np.ndarray) -> np.ndarray:
-        """``[K]`` of bool: the cells whose estimated return and cost meet the thresholds. The
-        estimates are kernel means over the episodes of the window. An episode in a neighbouring cell
-        weighs 0.14 of one in the cell itself, so a cell with few episodes is judged largely by its
-        neighbours, and one without any by the nearest cells that have some."""
-        exponents = -self._squared_distances / (2.0 * self.settings.estimate_bandwidth**2)
-        seen = episodes.sum(axis=0) > 0
-        exponents = exponents[:, seen]
-        kernel = np.exp(exponents - exponents.max(axis=1, keepdims=True))  # relative to the nearest: far from all data every weight is 0 otherwise
-        total = kernel @ episodes.sum(axis=0)[seen]
-        estimated_return = kernel @ returns.sum(axis=0)[seen] / total
-        estimated_cost = kernel @ costs.sum(axis=0)[seen] / total
-        return (estimated_return >= self.settings.return_threshold) & (estimated_cost <= self.settings.cost_threshold)
+    def _feasible(self, known: _Episodes, return_model: jax.Array, cost_model: jax.Array) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The cells ``[K]`` of bool that are estimated from the ``known`` episodes to meet both
+        thresholds, and the two regressions refitted to those episodes."""
+        refitted_return_model, estimated_return = self._estimated(return_model, known.cells, known.returns)
+        refitted_cost_model, estimated_cost = self._estimated(cost_model, known.cells, known.costs)
+        feasible = (estimated_return >= self.settings.return_threshold) & (estimated_cost <= self.settings.cost_threshold)
+        return feasible, refitted_return_model, refitted_cost_model
 
-    def _next_distribution(self, source: Optional[np.ndarray], feasible: np.ndarray, current: np.ndarray) -> Tuple[np.ndarray, Step]:
-        if source is None:
-            return current, Step.KEPT
-        if not feasible.any():
-            return source, Step.SOURCE
+    def _estimated(self, model: jax.Array, cells: np.ndarray, values: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """The regression ``model`` refitted to the episodes' ``values``, and its estimate ``[K]`` in every cell."""
+        observations = gaussian_process.CellObservations.of(cells, values, self.cells.size)
+        refitted = gaussian_process.fitted(np.asarray(model), observations, self._squared_distances)
+        return refitted, gaussian_process.predicted_means(refitted, observations, self._squared_distances)
+
+    def _next_distribution(self, source: np.ndarray, feasible: np.ndarray) -> Tuple[np.ndarray, Step]:
         nearest = nearest_distribution(self._target, feasible, source, self.settings.distance_bound, self._squared_distances)
-        if nearest is not None:
-            return nearest, Step.PROGRAM
-        # The thresholds matter more than the size of the step: go to the feasible cells, but no further than needed.
-        cells = np.flatnonzero(feasible)
-        nearest_feasible = cells[self._squared_distances[:, cells].argmin(axis=1)]
-        return np.bincount(nearest_feasible, weights=source, minlength=self.cells.size), Step.PROJECTED
+        return (source, Step.SOURCE) if nearest is None else (nearest, Step.PROGRAM)
 
 
 def _shares(advantages: np.ndarray) -> np.ndarray:

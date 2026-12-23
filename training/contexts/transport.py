@@ -14,7 +14,9 @@ from scipy.optimize import OptimizeResult, linprog
 
 # Mass a linear program leaves below this is rounding of the solver, not mass.
 NEGLIGIBLE_MASS = 1e-9
-SOLVED, INFEASIBLE = 0, 2  # scipy.optimize.linprog's status codes
+# The accuracy to which the solver meets a constraint: a bound that leaves less room than this counts as none.
+SOLVER_TOLERANCE = 1e-7
+SOLVED = 0  # scipy.optimize.linprog's status code
 
 
 def wasserstein_distance(first: np.ndarray, second: np.ndarray, squared_distances: np.ndarray) -> float:
@@ -34,7 +36,8 @@ def nearest_distribution(
 ) -> Optional[np.ndarray]:
     """The distribution on the ``allowed`` cells (``[K]`` of bool) that is nearest to ``target``
     among those within ``distance_bound`` of ``source``, all in W₂. ``None`` when no distribution on
-    the allowed cells is that near to ``source``.
+    the allowed cells is that near to ``source``; this is checked before the program is solved, because
+    the solver sometimes answers "unknown" instead of "infeasible".
 
     One linear program over two plans that end in the same distribution: from ``target``, whose
     cost is minimised, and from ``source``, whose cost is bounded.
@@ -44,6 +47,9 @@ def nearest_distribution(
         return None
     from_target = squared_distances[:, destinations]
     from_source = squared_distances[np.ix_(origins, destinations)]
+    smallest_cost = float(source[origins] @ from_source.min(axis=1))  # all mass to the nearest allowed cell
+    if smallest_cost > distance_bound**2 - SOLVER_TOLERANCE:
+        return None
     solution = linprog(
         np.concatenate([from_target.ravel(), np.zeros(from_source.size)]),
         A_eq=sparse.bmat([
@@ -55,8 +61,6 @@ def nearest_distribution(
         A_ub=sparse.csr_matrix(np.concatenate([np.zeros(from_target.size), from_source.ravel()])[None]),
         b_ub=[distance_bound**2], method="highs",
     )
-    if solution.status == INFEASIBLE:
-        return None
     _require_solved(solution)
     nearest = np.zeros_like(target)
     nearest[destinations] = solution.x[: from_target.size].reshape(from_target.shape).sum(axis=0)

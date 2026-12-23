@@ -15,7 +15,8 @@ import numpy as np
 import pytest
 
 from training import contexts as C
-from training.contexts.distributions.safe_curriculum import Phase, SafeCurriculumParameters, Step
+from training.contexts import gaussian_process
+from training.contexts.distributions.safe_curriculum import EMPTY, Phase, SafeCurriculumParameters, Step, StoredEpisodes
 from training.contexts.transport import nearest_distribution, nearest_selection, wasserstein_distance
 
 SETTINGS = C.SafeCurriculumSettings(distance_bound=0.14, return_threshold=13.0, episode_length=1000)
@@ -59,6 +60,12 @@ def _mass(curriculum: C.SafeCurriculum, parameters: SafeCurriculumParameters, se
     return float(np.asarray(parameters.probabilities)[selected].sum())
 
 
+def _stored(buffer: StoredEpisodes) -> np.ndarray:
+    """The cells of the stored episodes."""
+    cells = np.asarray(buffer.cells)
+    return cells[cells != EMPTY]
+
+
 def _hazards(curriculum: C.SafeCurriculum) -> np.ndarray:
     return curriculum.cells.evaluation_contexts[:, HAZARD_COUNT]
 
@@ -98,7 +105,7 @@ def test_partial_episodes_are_ignored(curriculum: C.SafeCurriculum) -> None:
     contexts = np.asarray(curriculum.sample(start, jax.random.PRNGKey(0), 50))
     after = curriculum.update(start, _round(0, contexts, np.full(50, 20.0), np.zeros(50), length=700))
     np.testing.assert_array_equal(after.probabilities, start.probabilities)
-    assert int(after.step) == Step.KEPT and int(after.window_episodes.sum()) == 0 and (np.asarray(after.success_cells) == -1).all()
+    assert int(after.step) == Step.KEPT and _stored(after.successes).size == _stored(after.failures).size == 0
 
 
 def test_with_every_cell_feasible_it_reaches_the_target_in_steps_of_at_most_the_bound(curriculum: C.SafeCurriculum) -> None:
@@ -108,8 +115,7 @@ def test_with_every_cell_feasible_it_reaches_the_target_in_steps_of_at_most_the_
     distances = [curriculum.summary(parameters)["distance_to_target"] for parameters in history]
     assert distances[0] < 0.394 and distances[-1] < 0.02 and max(np.diff(distances)) < 0.02
     for parameters in history[2:]:
-        cells = np.asarray(parameters.success_cells)
-        source = np.bincount(cells[cells != -1], minlength=curriculum.cells.size).astype(np.float64)
+        source = np.bincount(_stored(parameters.successes), minlength=curriculum.cells.size).astype(np.float64)
         step = wasserstein_distance(np.asarray(parameters.probabilities, np.float64), source, curriculum._squared_distances)
         assert int(parameters.step) == Step.PROGRAM and step <= SETTINGS.distance_bound + 1e-3
 
@@ -133,19 +139,43 @@ def test_no_mass_goes_where_the_cost_is_too_high_and_the_rest_is_the_nearest_to_
     assert _mass(curriculum, last, at_ten) == pytest.approx((8 + 24) / 178, abs=0.02)
 
 
-def test_a_cell_that_was_left_is_tried_again_once_its_episodes_are_old(curriculum: C.SafeCurriculum) -> None:
-    """The learner becomes safe with many hazards after round 12."""
-    many = _hazards(curriculum) >= 14
-    rounds_done = [0]
+def test_old_failures_do_not_keep_a_cell_that_has_become_safe_out(curriculum: C.SafeCurriculum) -> None:
+    """In one cell 12 episodes fail in round 0 and 6 succeed in each round after it. As long as every
+    success fits, the failures count; once successes are discarded, the failures from before them go too."""
+    cells = np.arange(curriculum.cells.size)
+    contexts = curriculum.cells.evaluation_contexts
+    parameters = curriculum.initialise().replace(phase=jnp.asarray(Phase.TARGET, jnp.int32))
 
-    def learner(contexts: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        rounds_done[0] += 1
-        unsafe = (contexts[:, HAZARD_COUNT] >= 14) & (rounds_done[0] <= 12)
-        return np.full(len(contexts), 20.0), np.where(unsafe, 60.0, 0.0)
+    def after(parameters: SafeCurriculumParameters, index: int, repeats: int, costs_in_first_cell: float) -> SafeCurriculumParameters:
+        costs = np.where(np.repeat(cells, repeats) == 0, costs_in_first_cell, 5.0)
+        return curriculum.update(parameters, _round(index, np.repeat(contexts, repeats, axis=0), np.full(costs.size, 20.0), costs))
 
-    history = _simulate(curriculum, learner, rounds=32)
-    mass = [_mass(curriculum, parameters, many) for parameters in history]
-    assert mass[11] == 0.0 and mass[-1] > 0.1
+    parameters = after(parameters, 0, repeats=12, costs_in_first_cell=60.0)
+    for index in (1, 2):
+        parameters = after(parameters, index, repeats=6, costs_in_first_cell=5.0)
+        assert (_stored(parameters.failures) == 0).sum() == 12
+    parameters = after(parameters, 3, repeats=6, costs_in_first_cell=5.0)
+    assert _stored(parameters.failures).size == 0 and (_stored(parameters.successes) == 0).sum() == 12
+
+
+def test_failures_are_kept_where_no_success_was_discarded(curriculum: C.SafeCurriculum) -> None:
+    """One lucky episode in a cell that always failed does not erase the failures."""
+    context, elsewhere = curriculum.cells.evaluation_contexts[:1], curriculum.cells.evaluation_contexts[-1:]
+    parameters = curriculum.initialise().replace(phase=jnp.asarray(Phase.TARGET, jnp.int32))
+    contexts = np.concatenate([np.repeat(context, 9, axis=0), elsewhere])
+    parameters = curriculum.update(parameters, _round(0, contexts, np.full(10, 20.0), np.asarray([60.0] * 9 + [0.0])))
+    parameters = curriculum.update(parameters, _round(1, context, np.full(1, 20.0), np.zeros(1)))
+    assert _stored(parameters.failures).size == 9 and _stored(parameters.successes).size == 2
+
+
+def test_unsuccessful_episodes_of_phase_2_stay_until_successes_replace_them(curriculum: C.SafeCurriculum) -> None:
+    contexts = np.repeat(curriculum.cells.evaluation_contexts[:1], 4, axis=0)
+    parameters = curriculum.update(curriculum.initialise(), _round(0, contexts, np.asarray([5.0, 6.0, 20.0, 21.0]), np.zeros(4)))
+    parameters = parameters.replace(phase=jnp.asarray(Phase.TARGET, jnp.int32))
+    parameters = curriculum.update(parameters, _round(1, contexts, np.full(4, 1.0), np.zeros(4)))
+    assert sorted(np.asarray(parameters.successes.returns)[:4]) == [5.0, 6.0, 20.0, 21.0], "no success, nothing replaced"
+    parameters = curriculum.update(parameters, _round(2, contexts[:1], np.full(1, 22.0), np.zeros(1)))
+    assert sorted(np.asarray(parameters.successes.returns)[:4]) == [6.0, 20.0, 21.0, 22.0], "the lowest return goes first"
 
 
 def test_an_unsuccessful_learner_first_looks_for_cheap_and_then_for_rewarding_contexts() -> None:
@@ -166,11 +196,46 @@ def test_an_unsuccessful_learner_first_looks_for_cheap_and_then_for_rewarding_co
     assert int(first.step) == Step.SOURCE and 0.35 < _mass(curriculum, first, _hazards(curriculum) > 0) < 0.5
 
 
-def test_when_the_thresholds_and_the_bound_exclude_each_other_the_thresholds_win(curriculum: C.SafeCurriculum) -> None:
+def test_when_no_distribution_meets_the_thresholds_and_the_bound_it_trains_on_the_successful_contexts(curriculum: C.SafeCurriculum) -> None:
     source = np.full(curriculum.cells.size, 1.0 / curriculum.cells.size)
-    feasible = _hazards(curriculum) == 0
-    following, step = curriculum._next_distribution(source, feasible, source)
-    assert step == Step.PROJECTED and following[feasible].sum() == pytest.approx(1.0)
+    following, step = curriculum._next_distribution(source, _hazards(curriculum) == 0)
+    assert step == Step.SOURCE
+    np.testing.assert_array_equal(following, source)
+
+
+def test_an_impossible_transport_program_is_recognised_and_a_possible_one_solved(curriculum: C.SafeCurriculum) -> None:
+    """Just below the smallest possible distance there is no solution, just above there is one. The
+    solver alone answers "unknown" to some of the first, and stopped a run's update."""
+    generator, squared = np.random.default_rng(0), curriculum._squared_distances
+    for _ in range(12):
+        score = curriculum._positions @ generator.normal(size=2) + generator.normal(0, 0.15, curriculum.cells.size)
+        allowed = score < np.quantile(score, 0.5)  # half of the cells, mostly on one side
+        source = generator.multinomial(2136, generator.dirichlet(np.full(curriculum.cells.size, 0.5))) / 2136
+        smallest = np.sqrt((source * squared[:, allowed].min(axis=1)).sum())
+        assert nearest_distribution(curriculum._target, allowed, source, 0.99 * smallest, squared) is None
+        found = nearest_distribution(curriculum._target, allowed, source, 1.01 * smallest, squared)
+        assert found is not None and found[~allowed].sum() == 0.0
+
+
+def test_the_regression_has_the_likelihood_and_the_posterior_of_all_single_episodes() -> None:
+    """Against the formulas for one row per episode, and the gradient against differences."""
+    generator = np.random.default_rng(1)
+    positions = generator.uniform(size=(5, 2))
+    squared = ((positions[:, None] - positions[None]) ** 2).sum(axis=-1)
+    cells, values = np.asarray([0, 0, 0, 1, 2, 2, 4]), generator.normal(size=7)
+    raw = np.asarray([-1.0, 0.5, -0.3])
+    length_scale, signal, noise = np.log1p(np.exp(raw)) + np.asarray([0.0, 0.0, 1e-4])
+    kernel = signal * np.exp(-squared / (2 * length_scale**2))
+    covariance = kernel[np.ix_(cells, cells)] + noise * np.eye(7)
+    expected = -0.5 * (values @ np.linalg.solve(covariance, values) + np.linalg.slogdet(covariance)[1] + 7 * np.log(2 * np.pi)) / 7
+
+    observations = gaussian_process.CellObservations.of(cells, values, 5)
+    likelihood, gradient = gaussian_process.mean_log_likelihood(raw, observations, squared)
+    assert likelihood == pytest.approx(expected)
+    np.testing.assert_allclose(gaussian_process.predicted_means(raw, observations, squared), kernel[:, cells] @ np.linalg.solve(covariance, values))
+    at = lambda shifted: gaussian_process.mean_log_likelihood(shifted, observations, squared)[0]
+    np.testing.assert_allclose(gradient, [(at(raw + shift) - at(raw - shift)) / 2e-5 for shift in 1e-5 * np.eye(3)], rtol=1e-5)
+    assert at(gaussian_process.fitted(raw, observations, squared)) > likelihood
 
 
 def test_the_buffer_keeps_the_newest_of_equal_episodes_and_no_more_than_its_size(curriculum: C.SafeCurriculum) -> None:
@@ -178,8 +243,8 @@ def test_the_buffer_keeps_the_newest_of_equal_episodes_and_no_more_than_its_size
     parameters = curriculum.initialise().replace(phase=jnp.asarray(Phase.TARGET, jnp.int32))
     for index, episode_return in enumerate((20.0, 21.0)):
         parameters = curriculum.update(parameters, _round(index, contexts, np.full(len(contexts), episode_return), np.zeros(len(contexts))))
-    np.testing.assert_array_equal(np.bincount(np.asarray(parameters.success_cells)), np.full(178, 12))
-    assert (np.asarray(parameters.success_returns) == 21.0).all()
+    np.testing.assert_array_equal(np.bincount(_stored(parameters.successes)), np.full(178, 12))
+    assert (np.asarray(parameters.successes.returns) == 21.0).all()
 
 
 def test_a_run_under_scg_has_to_state_its_tuned_and_calibrated_settings() -> None:

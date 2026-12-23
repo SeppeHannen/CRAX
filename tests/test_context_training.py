@@ -685,7 +685,8 @@ def test_end_to_end_a_run_under_held_out_kinds_trains_on_the_training_contexts_a
     if training_spec == "scg":
         # SCG learns from every episode but the first of each slot, which a random head start cuts short
         parameters = C.current_parameters(hook.final_env_state)
-        assert sum(ended) - TINY["num_envs"] <= int(parameters.window_episodes.sum()) < sum(ended)
+        stored = (np.asarray(parameters.successes.cells) != -1).sum() + (np.asarray(parameters.failures.cells) != -1).sum()
+        assert sum(ended) - TINY["num_envs"] <= stored < sum(ended)
         assert int(parameters.phase) == 3 and np.asarray(parameters.feasible).any()
 
 

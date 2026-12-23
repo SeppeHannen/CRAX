@@ -284,10 +284,11 @@ KEPT: Tuple[Metric, ...] = (
            "the fraction of the training cells in which an episode has ended, so that they can be replayed. Reaches 1 within the first rounds."),
     Metric("training_curriculum/distribution/success_buffer", "SCG: success buffer in use", "fraction of rows", Group.TRUST,
            "how full the buffer of successful episodes is, from which the curriculum builds its source distribution."),
-    Metric("training_curriculum/distribution/step", "SCG: how the distribution was chosen", "0, 1, 2 or 3", Group.TRUST,
+    Metric("training_curriculum/distribution/failure_buffer", "SCG: failure buffer in use", "fraction of rows", Group.TRUST,
+           "how full the buffer of episodes that were no success is. With the success buffer it gives the estimated return and cost of every cell."),
+    Metric("training_curriculum/distribution/step", "SCG: how the distribution was chosen", "0, 1 or 2", Group.TRUST,
            "0 = unchanged (no episode to go by), 1 = the nearest distribution to the target that meets the thresholds and the "
-           "distance bound, 2 = no distribution meets both, so the successful contexts were moved to the nearest cells that meet "
-           "the thresholds, 3 = no cell meets the thresholds, so the successful contexts themselves."),
+           "distance bound, 2 = no distribution meets both, so the contexts of the success buffer themselves."),
     Metric("training_curriculum/distribution/staleness/mean", "PLR: mean age of the cells' scores", "rounds", Group.TRUST,
            "mean over the scored cells of how many rounds ago the score was set. High = many cells are rarely "
            "trained on, so their scores describe an old policy."),
