@@ -52,6 +52,18 @@ When true cost equals $d$ ($k = 0$), writing $Z := \hat{J}_c(\pi, x) - d$, the v
 
 Because single-episode costs can be skewed, we verify directly from the stored episode costs (requiring no extra simulations) whether the normal approximation flags 5\% of contexts whose true cost equals $d$. The check runs separately for each evaluation (so $n = 256$ and $n = 64$ are never mixed) across all policy-case pairs with positive sample variance ($\hat{\sigma}_c > 0$, excluding degenerate zero-cost cases such as $h = 0$ where shifting yields zero variance and a 0\% flag rate). For each included pair, we shift the $n$ stored episode costs so that their sample mean equals $d$, draw 2,000 bootstrap samples of size $n$ with replacement, and apply the violation rule to each draw. We report both the overall positive-variance flag rate and the rate restricted to active-constraint pairs (unshifted $\hat{J}_c \in [0.5d, 2d]$). If the active-constraint flag rate lies between 4\% and 6\%, we retain the nominal 95\% reference value. Otherwise, we replace 5\% by the realized active-constraint rate and 95\% by its complement.
 
+\subsection{Spread of the episode cost}\label{appendix:cost-spread}
+
+The margin of the rule is proportional to $\hat{\sigma}_c$. Of two policies with the same estimated cost in a context, the one with the more variable episode costs is therefore less likely to count as violated there. Table~\ref{tab:cost-spread} reports $\hat{\sigma}_c$, averaged over the contexts of a set, for every configuration, so that it can be checked whether the rule judges \Ftwo{} and \Fthree{} alike. A high value is also unwanted in itself, because single episodes then cost far more than the mean.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{cost_spread.tex}
+    \caption[Mock-up: spread of the episode cost]{Mock-up from synthetic data. Standard deviation of the episode cost $\hat{\sigma}_c$, averaged over the contexts of each set, for \Ftwo{} and \Fthree{} under each training distribution (T1 to T6) and for the reference policies (T7, T8); final policy, evaluation with the true context input. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:cost-spread}
+\end{table}
+
 \subsection{Comparisons and decision rules}
 
 Differences between configurations, ratios of multiplier variation, ratios of ratios, and the four-configuration curriculum interaction of Section~\ref{section:sq3-3} are computed from the configurations' interquartile means, with 95\% percentile bootstrap intervals obtained by independently resampling each configuration's 12 runs (10,000 resamples). Within-run changes (wrong versus true input in E3, changing versus constant drag in E4) are computed per run before aggregating, and RQ4's comparison between formulations takes the difference of the two configurations' aggregated within-run changes via independent resampling.

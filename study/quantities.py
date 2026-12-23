@@ -23,6 +23,11 @@ def final_measures(study: Study, configuration: TrainingConfiguration) -> dict[M
     return measures(study.final[configuration], TRAINING_CONTEXTS)
 
 
+def cost_spread(evaluation: Evaluation, selected: np.ndarray) -> np.ndarray:
+    """The standard deviation of the episode cost, averaged over the selected contexts: one value per run."""
+    return mean_over(evaluation.cost_spread, selected)
+
+
 def curve_return(study: Study, configuration: TrainingConfiguration) -> np.ndarray:
     """Return on the training contexts at each checkpoint: [run, checkpoint]."""
     return mean_over(study.curves[configuration].episode_return, TRAINING_CONTEXTS)

@@ -15,7 +15,7 @@ Requires the `mathdesign` font package (on Debian and Ubuntu: `texlive-fonts-ext
 
 ## Mock tables and figures
 
-Regenerate all 15 figures and 16 tables from synthetic data (requires NumPy and Matplotlib), from this folder:
+Regenerate all 15 figures and 17 tables from synthetic data (requires NumPy and Matplotlib), from this folder:
 
 ```bash
 ../.venv/bin/python figure_scripts/planned_results.py figures/planned tables/planned
@@ -50,7 +50,7 @@ How it works:
 | `appendices/review_notes.tex` | Author notes: open decisions, what the code still needs, and what was verified. Printed at the end of the PDF; not part of the thesis |
 | `references.bib` | 129 bibliography entries, each verified against a primary source |
 | `figure_scripts/planned_results.py` | Entry point that runs `study/` to generate every mock table and figure in Chapter 5 |
-| `figures/planned/`, `tables/planned/` | Generated mock-ups: 15 figures and 16 tables. The two `advice_*` tables are for the Conclusions and are not included in a chapter yet |
+| `figures/planned/`, `tables/planned/` | Generated mock-ups: 15 figures and 17 tables. `cost_spread` is the table of Appendix C. The two `advice_*` tables are for the Conclusions and are not included in a chapter yet |
 | `figures/` | TU/e logo and environment diagram |
 | `notes/DESIGN.md` | Condensed index of the experimental design, settled decisions, and open points |
 | `notes/facts_implementation.md` | Code facts read from commit `3786d1f`, with file paths and line numbers. Out of date: the code has changed since |

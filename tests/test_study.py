@@ -19,6 +19,7 @@ from study.context_space import ALL_CELLS, DRAG_MIDPOINTS, EVALUATION_DRAG, HELD
 from study.data import Evaluation, Study
 from study.figures import FIGURES
 from study.measures import Measure, measures, violated
+from study.quantities import cost_spread
 from study.report import write_report
 from study.statistics import estimate, estimate_of_difference, interquartile_mean, respects_constraints
 from study.synthetic import synthetic_study
@@ -96,6 +97,11 @@ def test_the_four_measures_of_a_hand_made_example() -> None:
     assert values[Measure.MEAN_COST].tolist() == [26.0]
     assert values[Measure.CONSTRAINT_SATISFACTION_RATE].tolist() == [50.0]
     assert values[Measure.EXCESS_VIOLATION].tolist() == [2.0]
+
+
+def test_the_cost_spread_is_the_mean_standard_deviation_of_the_episode_cost_over_the_selected_contexts() -> None:
+    evaluation = Evaluation(cost=np.zeros((1, 5)), cost_spread=np.array([[8.0, 16.0, 24.0, 32.0, 100.0]]), episode_return=np.zeros((1, 5)))
+    assert cost_spread(evaluation, np.array([True, True, True, True, False])).tolist() == [20.0]
 
 
 def test_fewer_episodes_widen_the_margin_of_the_rule() -> None:
@@ -188,4 +194,4 @@ def test_the_report_writes_every_figure_and_every_table(study: Study, tmp_path: 
     write_report(study, NOMINAL_REFERENCES, tmp_path / "figures", tmp_path / "tables", mock_up=True)
     assert {path.name for path in (tmp_path / "figures").iterdir()} == {f"{name}.pdf" for name in FIGURES}
     assert {path.name for path in (tmp_path / "tables").iterdir()} == {f"{name}.tex" for name in (*TABLES, *ADVICE_TABLES)}
-    assert len(FIGURES) == 15 and len(TABLES) == 14 and len(ADVICE_TABLES) == 2
+    assert len(FIGURES) == 15 and len(TABLES) == 15 and len(ADVICE_TABLES) == 2

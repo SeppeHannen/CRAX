@@ -16,13 +16,14 @@ class OtherQuantity(enum.Enum):
     """A quantity that a table shows and that is not one of the four measures."""
     MULTIPLIER_VARIATION = "S"
     RATIO = "ratio"
+    COST_SPREAD = "standard deviation of the episode cost"
 
 
 # The number of decimals and the unit of every quantity that a table shows: (decimals, level unit, difference unit).
 NUMBER_FORMAT: dict[Measure | OtherQuantity, tuple[int, str, str]] = {
     Measure.MEAN_RETURN: (2, "", ""), Measure.MEAN_COST: (2, "", ""), Measure.EXCESS_VIOLATION: (2, "", ""),
     Measure.CONSTRAINT_SATISFACTION_RATE: (1, r"\%", r"\,pp"),
-    OtherQuantity.MULTIPLIER_VARIATION: (3, "", ""), OtherQuantity.RATIO: (2, "", "")}
+    OtherQuantity.MULTIPLIER_VARIATION: (3, "", ""), OtherQuantity.RATIO: (2, "", ""), OtherQuantity.COST_SPREAD: (2, "", "")}
 MEASURE_HEADS: dict[Measure, str] = {
     Measure.MEAN_RETURN: r"Mean return\\(goals)", Measure.MEAN_COST: r"Mean\\cost",
     Measure.CONSTRAINT_SATISFACTION_RATE: r"Constraint\\satisfaction rate", Measure.EXCESS_VIOLATION: r"Excess\\violation"}

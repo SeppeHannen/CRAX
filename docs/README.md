@@ -23,7 +23,6 @@ Phase 2 of `PLAN.md` works through this list (step 2.6). An issue leaves this ta
 | SCG may never train the 24 cells with 14 to 16 hazards if their estimated cost stays above 30. Training configurations T5 and T6 would then train on fewer contexts than T1 to T4. | `scg_choices.md` | Check which cells SCG trains on in the first run; ask Dr. Simão about the curriculum's cost threshold. |
 | Under SCG, the hazard inputs did not vary until the first hazards appeared, so the observation normaliser divided the first readings by 10⁻⁶. In the trial, return fell from 27 to 10 when the first episodes with hazards ended, and after 78 rounds SCG still trained mostly on 3 hazards or fewer. How much of that comes from the scaling is not known. Uniform and PLR are not affected. | `known_defects.md` (first entry on the normaliser); W&B group `curricula_trial` | Decided (Seppe, 2026-12-22): no running statistics; all sensors have fixed limits (`upstream_notes.md`, item 36). Built. Trial of 78 rounds, one seed (W&B group `curricula_trial_fixed_scaling`): the drop under SCG is gone (return 27 instead of 10 at round 30). Uniform reaches a lower return with fixed limits (`experiments/2026-12-22_sensor_scaling.md`; W&B group `uniform_fixed_scaling_500M`, F2 and F3, one seed, 780 rounds, against the torque runs of `turn_actuator_500M`). On the training contexts the return is 1.4 (F2) and 1.5 (F3) goals lower, about 5%, at a cost of 10.2 and 8.7 against 11.5 and 10.4, all below the threshold; at round 78 it was 1.2 and 3.1. The difference between F2 and F3 there is unchanged. On the two kinds with other drag the return is 1 to 3 goals lower at a similar cost (8 to 15). With more hazards than in training the return is 23% to 35% lower; F3 is above the cost threshold there with either scaling (cost 35 to 60), and F2 is near it (14 to 29). One seed cannot separate 5% from the variation between seeds, and the older runs also differ in other code. **Decided (Seppe, 2026-12-22): accepted.** Fixed limits stay as they are: where the cost is under the threshold, F2 and F3 lose about the same, so the comparison of the thesis does not move, and phase 3 tunes the learner under fixed limits. Still to do: state the lower return in Appendix B (`PLAN.md`, *Corrections*). |
 | SCG implementation choices not specified in the paper. | `scg_choices.md` | Seppe decides them in step 1.7 of `PLAN.md`; Dr. Simão is on holiday. |
-| The violated-context rule can miss a context with a high mean cost when rare expensive episodes cause it, because those episodes also widen the rule's margin. At 256 episodes, a mean cost of 53.4 was flagged in 73% of resampled evaluations, and 39.3 in 52%. At 64 episodes (checkpoints), those rates dropped to 34% and 36%. An unflagged context counts as satisfied and adds nothing to excess violation. | `experiments/2026-12-21_turn_actuator.md`; one seed of F2 and F3, replayed | Keep the rule and report mean cost and share of episodes above the threshold beside it, or change the rule. Seppe's design; ask Dr. Simão. |
 
 ## How to run
 
@@ -106,6 +105,12 @@ Run the CPU test suite (takes about 45 minutes; two upstream test files fail on 
 
 ```bash
 JAX_PLATFORMS=cpu MUJOCO_GL=egl .venv/bin/python -m pytest tests/ -q -p no:cacheprovider
+```
+
+One process per test file, four at a time, takes 25 to 30 minutes (`tests/test_suites.py` alone takes that long):
+
+```bash
+mkdir -p runs/test_logs && ls tests/test_*.py | JAX_PLATFORMS=cpu MUJOCO_GL=egl xargs -P 4 -I{} sh -c '.venv/bin/python -m pytest {} -q -p no:cacheprovider > runs/test_logs/$(basename {}).log 2>&1; echo "{}: $(tail -1 runs/test_logs/$(basename {}).log)"'
 ```
 
 ## Where things are

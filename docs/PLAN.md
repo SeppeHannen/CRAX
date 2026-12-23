@@ -16,8 +16,14 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 
 Last updated: 2026-12-23.
 
-- **Next for Seppe:** check the new paragraph on advice in Chapter 5 (1.1); 1.3 to 1.5, and 1.7.
-- **Next for Claude:** walk Seppe through 1.3, 1.4, 1.5, and 1.7, one at a time; they close most of 2.6. Then 2.8. 0.3, 1.8, and 2.2 are done (`docs/experiments/2026-12-22_sensor_scaling.md`). **Phase 3 waits for** phase 1 and an empty list of open issues (2.6).
+- **Next for Seppe (with Gemini):** decide 1.4, 1.5, and 1.7, and record each decision in its row of this plan (1.7 also in `docs/scg_choices.md`). Check two additions to Chapter 5, both in the section on measures: the paragraph on advice (1.1) and the sentence on the spread of the episode cost (1.3).
+- **Next for Claude (a new session, after those decisions):**
+  1. Build what the decisions of 1.4, 1.5, and 1.7 need in the code, with tests.
+  2. Close the open issues that those decisions settle (2.6). Phase 3 may not start while one is undecided.
+  3. 2.8: run all CPU tests and tag the commit.
+  4. Proposed by Claude, not yet decided by Seppe: repeat the Snellius smoke test of 2.1 (at most 40 minutes, about 170 SBU). The multiplier network changed on 2026-12-23 (`e4c06b5`), after every GPU test of phase 2.
+  5. Phase 3: tune, starting with 3.1. Ask Seppe before every GPU run.
+- **Done:** 0.3, 1.3, 1.6, 1.8, 2.1 to 2.4. 1.2 and 2.5 are dropped. **Phase 3 waits for** phase 1 and an empty list of open issues (2.6).
 
 | Phase | What it gives the thesis | Status |
 |---|---|---|
@@ -73,7 +79,7 @@ The conclusion is **advice on when to use F2 and when to use F3** for each situa
 |---|---|---|---|---|
 | 1.1 | Accept the rule that turns numbers into advice (*The conclusion*). | Seppe | The rule is in Chapter 5. The rule is decided (2026-12-22). Claude drafted the paragraph at the end of the section on measures; Seppe still has to check it. | waiting (Seppe) |
 | 1.2 | Choose the smallest difference that still matters. | Seppe | Not needed (Seppe, 2026-12-22): a difference counts when its 95% interval excludes zero. Two consequences for the text: "no clear difference" does not show that F2 and F3 are equal, and a small difference can count, so the text must state its size. | dropped |
-| 1.3 | Decide the rule for a violated context. The current rule can miss a context whose mean cost is high due to rare expensive episodes (`docs/README.md`, *Open issues*). Proposed: keep the rule, and also report the share of episodes above 25. | Seppe | The choice is in Chapter 5. | todo |
+| 1.3 | Decide the rule for a violated context. The current rule can miss a context whose mean cost is high due to rare expensive episodes (`docs/README.md`, *Open issues*). Proposed: keep the rule, and also report the share of episodes above 25. | Seppe | Decided (Seppe, 2026-12-23): keep the rule. The standard deviation of the episode cost is reported in one table of Appendix C (`cost_spread`, built with mock data), because the rule's margin grows with it and a high spread is unwanted in itself. Chapter 5 has one sentence that points to the table; Seppe still has to check it. | done |
 | 1.4 | Decide whether to report the multiplier variation a second time, over only the contexts that a training round sampled. The multiplier network also moves at contexts it did not sample, so the planned number includes that. SQ2.4 depends on this choice. | Seppe | The choice is in Chapter 5. | todo |
 | 1.5 | Decide whether to score only the final checkpoint or the last five checkpoints. Using five makes results depend less on when training stops. Estimated cost: about 600 SBU more (at the speed measured in 2.4), with 64 episodes per context for each of the five instead of 256 for the final one. | Seppe | The choice is in Chapter 5 and Appendix C. | todo |
 | 1.6 | Decide whether to test a larger policy network (*The architecture*). | Seppe | Decided on 2026-12-22: no. The thesis keeps the networks of CRAX. | done |
@@ -92,7 +98,7 @@ Training with F2 and F3 has run on a GPU (2.1). PLR, SCG, and the evaluations ha
 | 2.3 | **GPU.** Evaluate the same stored policy twice as Snellius jobs (`training.experiments.snellius_evaluations`). | Claude | Both outcomes are compared. Result (2026-12-22): E1, E3, and E4 work on Snellius, with outcomes in W&B. The repeat was not identical (66% of the episode returns differ), but the differences are no larger than normal noise. Accepted (Seppe, 2026-12-22): the thesis promises the same layouts, not identical episodes; Appendix C says so. E2 has not run yet; it needs a full run. | done |
 | 2.4 | Measure from steps 2.1 to 2.3: hours per run, hours per evaluation, and how many jobs run at the same time. | Claude | *Compute* and *Dates* contain measured numbers. Six jobs ran at the same time; the maximum is not known. | done |
 | 2.5 | Implement the option for a larger policy network. | Claude | Not needed: 1.6 is no. | dropped |
-| 2.6 | Settle every item in *Open issues* in `docs/README.md`: fix it, accept and document it in the thesis, or ask Tristan (the upstream CRAX author). Settled on 2026-12-22: overlapping hazards (accepted), the repeat that is not identical (accepted, 2.3), `episodic/*` values (not missing in any real run; the logger now has a lock), unknown `--env_kwargs` (an error on Safe Goal), and the runtime of the in-training tests (measured in 2.4). Seven issues remain: three wait for 1.3, 1.4, and 1.7, one for the first SCG run, and three for a text fix by Seppe (*Corrections*, 2.7). | Seppe, Claude | The open issues list is empty. | waiting (Seppe) |
+| 2.6 | Settle every item in *Open issues* in `docs/README.md`: fix it, accept and document it in the thesis, or ask Tristan (the upstream CRAX author). Settled on 2026-12-22: overlapping hazards (accepted), the repeat that is not identical (accepted, 2.3), `episodic/*` values (not missing in any real run; the logger now has a lock), unknown `--env_kwargs` (an error on Safe Goal), and the runtime of the in-training tests (measured in 2.4). The rule for a violated context is kept (1.3, 2026-12-23). Six issues remain: two wait for 1.4 and 1.7, one for the first SCG run, and three for a text fix by Seppe (*Corrections*, 2.7). | Seppe, Claude | The open issues list is empty. | waiting (Seppe) |
 | 2.7 | Apply the design text fixes (*Corrections*) after reading R.1 to R.4. | Seppe | The thesis text matches what the code does. | todo |
 | 2.8 | Run all CPU tests and tag the commit. | Claude | Only the known upstream failures remain (`docs/known_defects.md`). All later runs use this tag. | todo |
 
@@ -117,7 +123,7 @@ Estimated cost: about 2,300 SBU. The goal is to verify that the full pipeline wo
 |---|---|---|---|---|
 | 4.1 | Update the results code to accept one seed when marked as a trial. It currently refuses fewer than 12 seeds. | Claude | The tables can be generated in step 4.4. | todo |
 | 4.2 | **GPU.** Train seed 1 of T1 to T8 (8 runs). | Claude | 8 finished runs. | todo |
-| 4.3 | **GPU.** Run evaluations E1 to E4 on those 8 policies, plus the calibration check. | Claude | All outcomes are in W&B. The spread of episode costs is compared with Appendix C. | todo |
+| 4.3 | **GPU.** Run evaluations E1 to E4 on those 8 policies, plus the calibration check. | Claude | All outcomes are in W&B. The spread of episode costs is compared with Appendix C, and between F2 and F3 (table `cost_spread`): if it differs much, the rule for a violated context is more lenient towards the formulation with the larger spread. | todo |
 | 4.4 | Generate every table and figure, and check whether each one answers its question. | Seppe, Claude | Every table is generated without manual edits. | todo |
 | 4.5 | Decide whether to proceed or repair. | Seppe | Decision is go. If code and settings did not change, this counts as seed 1 of 12; otherwise re-run it. | todo |
 
@@ -252,6 +258,7 @@ The policy network has 4 layers of 32 units. The critics have 5 layers of 256 un
 - F2's second advantage (no duality gap) is not measured separately from its first advantage.
 - Combined difficulties (such as a wrong context input outside the training contexts) are mostly untested.
 - SCG is our adaptation; the paper leaves parts of the method unspecified.
+- The rule for a violated context can miss a context whose mean cost is high through rare, very expensive episodes, because those episodes also widen the rule's margin (1.3; numbers in `docs/experiments/2026-12-21_turn_actuator.md`). Not flagged means no clear evidence of a violation, not proven safe.
 
 ## Corrections
 
