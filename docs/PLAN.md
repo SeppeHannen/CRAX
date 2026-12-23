@@ -14,10 +14,10 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 
 ## Now
 
-Last updated: 2026-12-22.
+Last updated: 2026-12-23.
 
-- **Next for Seppe:** check the new paragraph on advice in Chapter 5 (1.1); 1.3 to 1.5, and 1.7; decide whether Claude should still do a separate review pass for 0.3 (Gemini's review and Seppe's 5-part sign-off are done).
-- **Next for Claude:** walk Seppe through 1.3, 1.4, 1.5, and 1.7, one at a time; they close most of 2.6. Then 2.8. 1.8 is done. 2.2 is done: the fixed sensor limits are accepted (`docs/experiments/2026-12-22_sensor_scaling.md`). **Phase 3 waits for** phase 1, 0.3, and an empty list of open issues (2.6).
+- **Next for Seppe:** check the new paragraph on advice in Chapter 5 (1.1); 1.3 to 1.5, and 1.7.
+- **Next for Claude:** walk Seppe through 1.3, 1.4, 1.5, and 1.7, one at a time; they close most of 2.6. Then 2.8. 0.3, 1.8, and 2.2 are done (`docs/experiments/2026-12-22_sensor_scaling.md`). **Phase 3 waits for** phase 1 and an empty list of open issues (2.6).
 
 | Phase | What it gives the thesis | Status |
 |---|---|---|
@@ -62,7 +62,7 @@ This schedule is tight. It works only if many jobs run in parallel on Snellius (
 |---|---|---|---|---|
 | 0.1 | Commit and push everything. | Claude | GitHub has all work. | done |
 | 0.2 | Ask for the last day to hand in for a defence around 30 January, and ask when the supervisors want the draft. | Seppe | *Dates* is filled in. The last day to hand in is 5 January 2027. Still to ask: when the supervisors want the draft. | doing |
-| 0.3 | Review all changes of `generalization` compared to `main`, with Claude and Gemini as separate reviewers, in a new session (decided 2026-12-22). In parts: (1) the environment and the learner, (2) contexts, Uniform, and PLR, (3) evaluations and measures, (4) results and experiment definitions, (5) SCG, after 2.2. Compare the code with Chapter 5 and Appendices B and C. Nobody edits during the review; fix the checked findings afterwards. Earlier notes: `runs/reviews/2026-12-22_steps_5_to_10.md` (on Seppe's computer, not in git). | Seppe, Claude, Gemini | Every finding is fixed or accepted before phase 3. Every result will come from this code, and Seppe trusts it. Progress (2026-12-22): Gemini's review and Seppe's walkthrough of all 5 parts are signed off; checked findings are fixed in `bc89271` and `8678526`. Remaining: Claude's separate review (if still wanted) and the advice table (`28f58d5`). | doing |
+| 0.3 | Review all changes of `generalization` compared to `main`, with Claude and Gemini as separate reviewers, in a new session (decided 2026-12-22). In parts: (1) the environment and the learner, (2) contexts, Uniform, and PLR, (3) evaluations and measures, (4) results and experiment definitions, (5) SCG, after 2.2. Compare the code with Chapter 5 and Appendices B and C. Nobody edits during the review; fix the checked findings afterwards. Earlier notes: `runs/reviews/2026-12-22_steps_5_to_10.md` (on Seppe's computer, not in git). | Seppe, Claude, Gemini | Every finding is fixed or accepted before phase 3. Every result will come from this code, and Seppe trusts it. Done (2026-12-23): all 5 parts reviewed, pen-tested, and signed off by Seppe; review findings fixed in `bc89271` and `8678526`, and the multiplier-network Jensen floor fixed in `e4c06b5` (unclipped targets, `relu` output, Adam β₁ = 0.5). Merged into `main`. | done |
 | 0.4 | Get access to Snellius. | Seppe | Login works and 100,000 SBU are available. | done |
 
 ## Phase 1. Decide what the thesis will conclude

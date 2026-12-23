@@ -149,18 +149,18 @@ All research questions, experimental design details, and vocabulary live in `the
 
 Nothing in `docs/` states a research question or an experimental design.
 
-## State of the code (2026-12-22)
+## State of the code (2026-12-23)
 
 - The thesis draft is in the repository. **No experiment of its design has run yet.**
 - **Steps 1 to 4** (below) are built and committed: environment, context space, and formulations F2 and F3.
-- **Steps 5 to 10** are built and committed. Seppe completed the 5-part walkthrough with Gemini and signed off on all 5 parts on 2026-12-22; checked review findings are fixed in commits `bc89271` and `8678526` (`PLAN.md`, 0.3). Training under Uniform sampling, PLR, and SCG, plus stored-policy evaluations E1, E3, and E4, have run on Snellius A100s (`PLAN.md`, 2.1–2.3).
+- **Steps 5 to 10** are built, reviewed, pen-tested, signed off by Seppe, and merged into `main` (`PLAN.md`, 0.3 done on 2026-12-23): checked review findings are fixed in `bc89271` and `8678526`, and the multiplier-network Jensen floor is fixed in `e4c06b5` with unclipped targets and `relu` projection. Training under Uniform sampling, PLR, and SCG, plus stored-policy evaluations E1, E3, and E4, have run on Snellius A100s (`PLAN.md`, 2.1–2.3).
 - All documents for earlier designs have been moved to `docs/archive/`.
 - The four runs of `turn_actuator_500M` finished on 2026-12-22 with no errors (`experiments/2026-12-21_turn_actuator.md`). They compared F2 and F3 with the benchmark's turn actuator against the replacement torque actuator. The two torque runs are the first runs of T1 and T2 in the current environment (branch `experiment/turn_actuator`, commit `3a22125`).
 - The two runs of `uniform_fixed_scaling_500M` finished on 2026-12-22 on Snellius with no errors, at commit `2b7da33` (`experiments/2026-12-22_sensor_scaling.md`). They are F2 and F3 under Uniform with fixed sensor limits, compared with the two torque runs above. Seppe accepted the fixed limits on their result (2026-12-22).
 
 ## The code the design needed
 
-Steps 1 to 10 bring the codebase in line with the thesis design. All 10 are built; steps 5 to 10 wait for review (`PLAN.md`, 0.3). Bracketed numbers map to the checklist "What the code needs before the experiments can run" in `thesis/appendices/review_notes.tex`.
+Steps 1 to 10 bring the codebase in line with the thesis design. All 10 are built and reviewed (`PLAN.md`, 0.3). Bracketed numbers map to the checklist "What the code needs before the experiments can run" in `thesis/appendices/review_notes.tex`.
 
 Before editing any of these components, check `docs/archive/README.md` for archived findings about it.
 
@@ -197,7 +197,7 @@ The branches in this table are on GitHub (`origin`, `SeppeHannen/CRAX`). `experi
 | Branch | Contents | Plan |
 |---|---|---|
 | `generalization` | Current work: thesis and thesis-design code. Contains every branch in the last row. | Work here; merge into `main` via pull request once reviewed |
-| `main` | Upstream CRAX plus episode review | Receives `generalization` |
+| `main` | Upstream CRAX plus reviewed thesis work (merged from `generalization` on 2026-12-23) | Receives `generalization` |
 | `replay-checkpoint` | `training.replay` at a W&B checkpoint, rolled out on chosen contexts and sent to the episode reviewer (2026-10-16; its two commits exist on no other branch) | Parked; stored-policy evaluations may need it |
 | `cost-tail`, `contextual-review`, `contextual-learner`, `experiment/goal_point_learners_500M`, `snellius`, `episode-review` | Completed work from October and early November, all merged into `generalization` | Nothing left to do; safe to delete |
 
