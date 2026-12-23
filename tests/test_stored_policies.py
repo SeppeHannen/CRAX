@@ -18,6 +18,7 @@ import pytest
 from crax import envs
 from study.context_space import ALL_CELLS, TRAINING_CONTEXTS, cells
 from study.wrong_inputs import TRUE_INPUT, WRONG_INPUTS
+from training.contexts.training_log import TRAINING_LOG_FILE
 from training.contexts.observation import CONTEXT_OBSERVATION_KEY, SENSORS_KEY
 from training.dashboard.budget_run import budget_run_id
 from training.stored_policies import group
@@ -156,12 +157,18 @@ def test_a_walk_of_size_zero_is_a_constant_drag_and_a_larger_walk_changes_the_ep
     (("finished", "crashed", "finished"), ["run0", "run2"]),  # the crashed run is executed again under another name
     (("finished", "running"), "not ended yet"),
     (("crashed",), "0 finished runs"),
+    (("finished", "finished without a training log"), ["run0"]),  # W&B calls a run that a signal killed finished
 ])
 def test_the_runs_of_a_group_are_the_finished_ones_and_a_group_that_still_trains_is_refused(
     monkeypatch: pytest.MonkeyPatch, states: Tuple[str, ...], expected: Any
 ) -> None:
     budget = types.SimpleNamespace(id=budget_run_id("g"), name="budget", state="finished")
-    runs = [budget, *(types.SimpleNamespace(id=f"id{index}", name=f"run{index}", state=state) for index, state in enumerate(states))]
+
+    def run(index: int, state: str) -> types.SimpleNamespace:
+        files = [types.SimpleNamespace(name=TRAINING_LOG_FILE)] if state == "finished" else []
+        return types.SimpleNamespace(id=f"id{index}", name=f"run{index}", state=state.split()[0], files=lambda per_page: files)
+
+    runs = [budget, *(run(index, state) for index, state in enumerate(states))]
     monkeypatch.setattr(group.wandb, "Api", lambda: types.SimpleNamespace(runs=lambda path, filters: runs))
     if isinstance(expected, list):
         assert [run.name for run in group.finished_runs("entity", "project", "g")] == expected

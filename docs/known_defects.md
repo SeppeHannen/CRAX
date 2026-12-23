@@ -13,8 +13,9 @@ experiment's write-up.
   - *Workaround.* `XLA_FLAGS=--xla_gpu_enable_command_buffer=` turns those lists
     off. With it, the F3 run, which had crashed, finished. Use it for every
     local run.
-  - *What to watch.* W&B lists such a run as "finished". Reading its results
-    raises an error, because the training log is missing. The Snellius runs of
+  - *What to watch.* W&B lists such a run as "finished". `finished_runs`
+    (`training/stored_policies/group.py`) therefore counts a run without a
+    training log as interrupted and names it (since 2026-12-23). The Snellius runs of
     2026-12-22 ended normally without the setting.
 
 - **SCG's update could stop a run with an error** (found and fixed 2026-12-23).
