@@ -60,7 +60,7 @@ def _run(configuration: TrainingConfiguration, seed: int, generator: np.random.G
         outcomes.append(CaseOutcomes(evaluation.name, steps, 0, cases, episode_returns=returns, episode_costs=episodes, steps_outside_arena=none))
     multipliers = generator.uniform(0.0, 1.0, (780, 178))
     contexts = np.zeros((178, 2))
-    log = TrainingLog(("hazard_count", "drag"), contexts, multipliers, contexts, np.zeros((780, 178)))
+    log = TrainingLog(("hazard_count", "drag"), contexts, multipliers, contexts, np.zeros((780, 178)), np.zeros((780, 178)))
     return TrainedRun(f"{configuration.code}_{seed}", configuration, seed, {}, STEPS_PER_ROUND, log, tuple(outcomes))
 
 
@@ -161,7 +161,7 @@ def test_the_multiplier_variation_starts_after_round_156(runs: List[TrainedRun])
     log = dataclasses.replace(runs[0].training_log, multipliers=np.repeat(after_round[:, None], 178, axis=1))
     assert multiplier_variation(dataclasses.replace(runs[0], training_log=log)) == pytest.approx(0.25)
     with pytest.raises(ValueError, match="expected 780 rounds"):
-        multiplier_variation(dataclasses.replace(runs[0], training_log=dataclasses.replace(log, multipliers=log.multipliers[1:], episodes_started=log.episodes_started[1:])))
+        multiplier_variation(dataclasses.replace(runs[0], training_log=dataclasses.replace(log, multipliers=log.multipliers[1:], episodes_started=log.episodes_started[1:], transitions=log.transitions[1:])))
 
 
 def test_a_run_is_recognised_by_its_flags_and_a_foreign_one_is_refused() -> None:
@@ -193,7 +193,7 @@ def _tuning_run(formulation: Formulation, multiplier_rate: float, seed: int, mea
     shape = (cases.count, 128)
     returns = np.broadcast_to(np.where(cases.contexts[:, COUNT] == 0, 1.1 * mean_return, mean_return)[:, None], shape)
     outcomes = CaseOutcomes("tuning", 780 * STEPS_PER_ROUND, 0, cases, returns, np.broadcast_to(np.full((1, 1), cost), shape), np.broadcast_to(np.zeros((1, 1)), shape))
-    log = TrainingLog(("hazard_count", "drag"), np.zeros((1, 2)), np.zeros((1, 1)), np.zeros((1, 2)), np.zeros((1, 1)))
+    log = TrainingLog(("hazard_count", "drag"), np.zeros((1, 2)), np.zeros((1, 1)), np.zeros((1, 2)), np.zeros((1, 1)), np.zeros((1, 1)))
     return TrainedRun("run", configuration, seed, {"learning_rate": 5e-4, "lagrangian_coef_rate": multiplier_rate}, STEPS_PER_ROUND, log, (outcomes,))
 
 

@@ -1,9 +1,11 @@
 """The training log of a run: after every training round, the multiplier at fixed contexts and
-the number of episodes that started in every cell.
+what happened in every cell: the episodes that started and the transitions generated there.
 
-The thesis's multiplier variation S(λ) is computed from the first (Chapter 5, SQ2.4); the second
-is a diagnostic of what a training distribution did, cell by cell. Both are arrays with one row
-per round, so a run keeps them in one file in its W&B files instead of hundreds of metric keys.
+The thesis's multiplier variation S(λ) is computed from the first (Chapter 5, SQ2.4). The
+transitions say which cells a round sampled (those with at least one), so that S(λ) can also be
+computed over the sampled cells alone: the multiplier network moves in the others too. The episodes
+are a diagnostic of what a training distribution did. All are arrays with one row per round, so a run
+keeps them in one file in its W&B files instead of hundreds of metric keys.
 
 :class:`TrainingLogRecorder` is fed by the round hook (``round_hook.py``) and holds the rows until
 training ends; :class:`TrainingLog` is the finished log and its file format.
@@ -20,7 +22,7 @@ import numpy as np
 from training.agents.ppo_lag.constraint import Multipliers
 from training.contexts.cells import CellSet
 from training.contexts.constraints import NetworkConstraint
-from training.contexts.rollout import RoundRollout
+from training.contexts.rollout import RoundRollout, Transitions
 
 TRAINING_LOG_FILE = "training_log.npz"
 
@@ -34,6 +36,7 @@ class TrainingLog:
     multipliers: np.ndarray  # [rounds, C] the multiplier after the round's update
     cell_contexts: np.ndarray  # [K, D] the evaluation context (the midpoint) of every cell the run may train on
     episodes_started: np.ndarray  # [rounds, K] the training episodes that started in each cell during the round
+    transitions: np.ndarray  # [rounds, K] the transitions generated in each cell during the round
 
     def __post_init__(self) -> None:
         rounds, size = self.multipliers.shape[0], len(self.dimension_names)
@@ -41,6 +44,7 @@ class TrainingLog:
             "multiplier_contexts": (self.multipliers.shape[1], size),
             "cell_contexts": (self.episodes_started.shape[1], size),
             "episodes_started": (rounds, self.cell_contexts.shape[0]),
+            "transitions": (rounds, self.cell_contexts.shape[0]),
         }
         for name, shape in expected.items():
             if getattr(self, name).shape != shape:
@@ -64,7 +68,7 @@ class TrainingLogRecorder:
 
     def __init__(self, constraint: NetworkConstraint, multiplier_cells: CellSet, training_cells: CellSet):
         """The multiplier of ``constraint`` is read at the evaluation contexts of
-        ``multiplier_cells``; episodes are counted in ``training_cells``, the cells the run's
+        ``multiplier_cells``; episodes and transitions are counted in ``training_cells``, the cells the run's
         training distribution may sample."""
         self._dimension_names = constraint.space.names
         self._multiplier_contexts = multiplier_cells.evaluation_contexts
@@ -72,12 +76,14 @@ class TrainingLogRecorder:
         self._training_cells = training_cells
         self._multipliers: List[np.ndarray] = []
         self._episodes_started: List[np.ndarray] = []
+        self._transitions: List[np.ndarray] = []
 
     def record(self, rollout: RoundRollout, running_contexts: np.ndarray, multipliers: Multipliers) -> None:
         """Add one round: its transitions, the contexts ``[S, D]`` of the episodes running when it
         ended, and the multiplier state after its update."""
         self._multipliers.append(np.asarray(self._multipliers_at(multipliers, self._multiplier_contexts)))
         self._episodes_started.append(self._training_cells.count(contexts_of_started_episodes(rollout, running_contexts)))
+        self._transitions.append(transitions_per_cell(rollout.transitions, self._training_cells))
 
     def log(self) -> TrainingLog:
         """The log of the rounds recorded so far."""
@@ -87,6 +93,7 @@ class TrainingLogRecorder:
             multipliers=np.stack(self._multipliers),
             cell_contexts=self._training_cells.evaluation_contexts,
             episodes_started=np.stack(self._episodes_started),
+            transitions=np.stack(self._transitions),
         )
 
 
@@ -99,3 +106,13 @@ def contexts_of_started_episodes(rollout: RoundRollout, running_contexts: np.nda
     context_after = np.concatenate([transitions.contexts[:, 1:], running_contexts[:, None]], axis=1)
     started = context_after[transitions.episode_done]
     return np.concatenate([transitions.contexts[:, 0], started]) if rollout.round_index == 0 else started
+
+
+def transitions_per_cell(transitions: Transitions, cells: CellSet) -> np.ndarray:
+    """``[K]``: how many of the round's transitions were generated in each cell. A slot stays in one
+    context until its episode ends, so each such stretch is looked up once."""
+    first_of_stretch = np.ones_like(transitions.episode_done)
+    first_of_stretch[:, 1:] = transitions.episode_done[:, :-1]
+    starts = np.flatnonzero(first_of_stretch)  # into the slots laid end to end; every slot starts a stretch
+    lengths = np.diff(np.append(starts, first_of_stretch.size))
+    return np.bincount(cells.cell_of(transitions.contexts[first_of_stretch]), weights=lengths, minlength=cells.size).astype(np.int64)

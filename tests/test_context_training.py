@@ -247,7 +247,7 @@ def test_training_curriculum_metrics_give_intended_sampled_experienced_and_value
     assert not any("bin_" in key or "completed_episodes/" in key for key in metrics)
 
 
-def test_the_training_log_counts_every_started_episode_in_its_cell_and_survives_its_file(tmp_path: pathlib.Path):
+def test_the_training_log_counts_every_started_episode_and_every_transition_in_its_cell_and_survives_its_file(tmp_path: pathlib.Path):
     """An episode starts at the first reset and right after another ended in its slot, also when
     that was the round's last step. Its cell is one the run may train on: a drag on the border of
     the training contexts counts in the training cell, and a context outside them raises. A
@@ -281,6 +281,8 @@ def test_the_training_log_counts_every_started_episode_in_its_cell_and_survives_
         started = lambda row: {tuple(np.round(log.cell_contexts[cell].astype(np.float64), 3).tolist()): int(row[cell]) for cell in np.flatnonzero(row)}
         assert started(log.episodes_started[0]) == {(3.0, 0.725): 1, (16.0, 1.475): 2, (0.0, 0.925): 1}  # with each slot's first episode
         assert started(log.episodes_started[1]) == {(16.0, 1.475): 1, (0.0, 0.925): 1}
+        # two of the six transitions are in the first context; the third is not sampled yet, though an episode started there
+        assert started(log.transitions[0]) == started(log.transitions[1]) == {(3.0, 0.725): 2, (16.0, 1.475): 4}
 
     held_out = np.asarray([second, [12.0, 1.30]], np.float32)
     with pytest.raises(ValueError, match="outside the cells the run may train on"):
@@ -673,7 +675,8 @@ def test_end_to_end_a_run_under_held_out_kinds_trains_on_the_training_contexts_a
 
     log = hook.training_log.log()
     assert log.dimension_names == ("hazard_count", "drag")
-    assert log.multipliers.shape == log.episodes_started.shape == (TOTAL_ROUNDS, 178)
+    assert log.multipliers.shape == log.episodes_started.shape == log.transitions.shape == (TOTAL_ROUNDS, 178)
+    np.testing.assert_array_equal(log.transitions.sum(axis=1), STEPS_PER_ROUND)
     np.testing.assert_array_equal(log.multiplier_contexts, log.cell_contexts)
     final = setup.learner.per_context_constraint(setup.protocol.contexts).multipliers_at(hook.final_multipliers, log.multiplier_contexts)
     np.testing.assert_allclose(log.multipliers[-1], final, rtol=1e-5)
