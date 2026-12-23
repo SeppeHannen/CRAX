@@ -1,6 +1,6 @@
 """The saved W&B view for one experiment group: what a reviewer sees, in the
 order they need it, with the words that make each panel readable without the
-code (``docs/acl/design/dashboard.md`` §7).
+code (``docs/archive/design/dashboard.md`` §7).
 
 Four sections, one per review question — Verdict, Mechanism, Trust, Detail.
 Each opens with a text panel, then the line plots for the kept metrics of that
@@ -28,26 +28,38 @@ from wandb_workspaces import expr
 from training.dashboard.metrics import FACT_PLACEHOLDERS, KEPT, Group, Metric
 
 X_AXIS = "environment_steps"
-# The arm of the experiment. This config key names what a line *is* (the
-# distribution the run trained on), so the legend reads `training_distribution: uniform`.
-GROUP_RUNS_BY = "training_distribution"
+# The arm of the experiment. This config key names what a line *is*: the distribution
+# the run trained on under which learner (training/contexts/setup.py `arm_label`), so
+# the legend reads `arm: uniform scalar blind`.
+GROUP_RUNS_BY = "arm"
 
 # The budget is drawn by a reference run in the group whose only history is the budget
 # value at the first and last environment step (training/dashboard/budget_run.py); its
-# `training_distribution` is this, so it is one grey line in the legend.
+# `arm` is this, so it is one grey line in the legend.
 BUDGET_ARM = "budget"
 
 # One colour per arm, the same on every panel. W&B otherwise cycles its palette and
 # falls back to dashed lines after a few arms, which reads as a different kind of
 # series. Arms not listed here get W&B's default.
 ARM_COLOURS: Mapping[str, str] = {
-    "uniform": "#e377c2",
-    "staged:1,2,3": "#2ca02c",
-    "plr": "#1f77b4",
-    "plr:cost": "#d62728",
-    "plr:lagrangian": "#ff7f0e",
-    "level:3": "#7f7f7f",
-    "level:1": "#bcbd22",
+    "uniform scalar blind": "#e377c2",
+    "staged:1,2,3 scalar blind": "#2ca02c",
+    "plr scalar blind": "#1f77b4",
+    "plr:cost scalar blind": "#d62728",
+    "plr:lagrangian scalar blind": "#ff7f0e",
+    "level:3 scalar blind": "#7f7f7f",
+    "level:1 scalar blind": "#bcbd22",
+    # the training configurations T1 to T8 of the thesis: a hue per training distribution, F2 dark and F3 light
+    "uniform network told": "#1f6fb4",
+    "uniform network blind": "#7fb2d9",
+    "plr network told": "#6a3d9a",
+    "plr network blind": "#b08fd0",
+    "scg network told": "#d95f02",
+    "scg network blind": "#f2a65a",
+    "uniform network told reference": "#2e8b3d",
+    "uniform network blind reference": "#86c77a",
+    "staged:1,2,3 network told": "#17becf",
+    "staged:1,2,3 network blind": "#8c564b",
     BUDGET_ARM: "#c7c7c7",
 }
 
@@ -103,7 +115,6 @@ class RunFacts:
     num_eval_envs: int
     episode_length: int
     safety_bound: float
-    deployment_distribution: str
     # (name, label) of each distribution the policy is scored on, in panel order
     evaluations: Tuple[Tuple[str, str], ...]
     task: TaskDescription
@@ -126,7 +137,6 @@ class RunFacts:
             num_eval_envs=int(config["num_eval_envs"]),
             episode_length=int(config["episode_length"]),
             safety_bound=float(config["safety_bound"]),
-            deployment_distribution=str(config["deployment_distribution"]),
             evaluations=tuple((str(name), str(label)) for name, label in config["evaluations"].items()),
             task=TaskDescription(**config["task"]),
             context_space=tuple(_context_dimension(name, bounds) for name, bounds in config["context_space"].items()),
@@ -139,7 +149,12 @@ class RunFacts:
 
     @property
     def steps_between_evaluations(self) -> int:
-        return self.num_timesteps // (self.num_evals - 1)
+        return self.environment_steps_of_run // (self.num_evals - 1)
+
+    @property
+    def environment_steps_of_run(self) -> int:
+        """What the run trains for: whole rounds, so at least ``num_timesteps`` and usually a little more."""
+        return self.num_rounds * self.environment_steps_per_round
 
     @property
     def context_dimensions(self) -> Sequence[str]:
@@ -189,8 +204,11 @@ class RunFacts:
 # --------------------------------------------------------------------------- #
 
 LEGEND = (
-    "**Legend.** Lines are grouped by `training_distribution`, the distribution over contexts that the run trained "
-    "on (e.g. `uniform`, `staged:1,2,3`): one line per training distribution, mean over its seeds, band = min–max "
+    "**Legend.** Lines are grouped by `arm`: the distribution over contexts the run trained on, then how the "
+    "constraint is held (`scalar` = one λ; `network` = a multiplier network λ(ω) over the context) "
+    "and what the policy observes of its context (`blind` = sensors only; "
+    "`told` = the context too; the critics always see it) — e.g. `uniform scalar blind`, `plr network told`. "
+    "One line per arm, mean over its seeds, band = min–max "
     "over seeds. The legend does not indicate what a line was evaluated on; the panel title does."
 )
 
@@ -224,7 +242,7 @@ def _preamble(group: Group, facts: RunFacts) -> str:
             f"**Evaluation distributions.** Independently of what it trained on, every policy is evaluated on "
             f"{len(facts.evaluations)} distributions over contexts, one panel each:\n"
             + "".join(f"- *{label}* (`{name}`);\n" for name, label in facts.evaluations)
-            + f"The deployment task is set by `--deployment_distribution`; the others are fixed per suite.\n\n{LEGEND}"
+            + f"They are fixed per suite and evaluation protocol.\n\n{LEGEND}"
         )
     if group is Group.MECHANISM:
         return (

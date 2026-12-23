@@ -1,0 +1,14 @@
+# LaTeX build files. thesis.pdf is tracked on purpose.
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.out
+*.synctex.gz
+*.toc
+*.brf
+__pycache__/

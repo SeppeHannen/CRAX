@@ -1,7 +1,7 @@
 """Saving the view of an experiment group, and the invariant it protects.
 
 A W&B group is one experiment: every run in it shares the facts the dashboard
-states (budget, evaluations, episode length, Ω, deployment task, ...). The view
+states (budget, evaluations, episode length, Ω, ...). The view
 is the group's one shared object, so it is also the group's **record of those
 facts**: it stores the :class:`RunFacts` it was built from in its description.
 :func:`ensure_view` runs at the start of every run with a named group, before

@@ -4,15 +4,15 @@ Based on mourad_lag.ipynb training approach.
 """
 
 import functools
-import os
 from datetime import datetime
 from pathlib import Path
 
 import wandb
 from crax import envs
-from training import contexts, dashboard
+from training import checkpoint, contexts, dashboard
 from training.config import build_base_parser
 from training.evaluation import RECORDS_DIRECTORY, EpisodeRecorder
+from training.run_files import hand_to_run
 from training.run_utils import (
     collect_rollout_metrics, record_episode_video, setup_gpu_environment,
     get_algorithm_train_fn, filter_kwargs_for_fn, wandb_progress_fn,
@@ -30,6 +30,20 @@ def main():
     env_name = config.env_name
     alg_name = config.alg
     difficulty = config.difficulty
+    learner = contexts.Learner.from_flags(config)
+    # The constructor arguments the run overrides, as given; part of the arm's identity.
+    environment_overrides = dict(config.env_kwargs or {})
+    if config.context_distribution != contexts.NO_DISTRIBUTION:
+        if config.vision:
+            raise ValueError(
+                "a context run does not train from pixels: its networks read {sensors, context}. Camera input next to "
+                "the context was removed after the tag experiments-2026-10 (docs/archive/decisions/2026-10-18_vision_set_aside.md)"
+            )
+        if not (config.skip_rollout and config.skip_video):
+            raise ValueError(
+                "a context run's policy observes {sensors, context}, which the post-training rollout and video "
+                "(stock environment, flat observation) cannot feed it; pass --skip_rollout --skip_video"
+            )
 
     # Fill in the morphology-specific pixel-obs training camera, but only if
     # the user didn't explicitly pass --vision_camera
@@ -37,7 +51,7 @@ def main():
         config.vision_camera = morphology_override(env_name, VISION_CAMERA_OVERRIDES) or 'vision'
 
     # Setup GPU environment
-    setup_gpu_environment(vision=config.vision)
+    setup_gpu_environment(vision=config.vision, gpu_memory_fraction=config.gpu_memory_fraction)
     # Every run is tracked in W&B; abort before compiling anything if credentials are missing
     require_wandb_login()
 
@@ -48,10 +62,28 @@ def main():
         print(f"{'=' * 50}\n")
 
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
-        if config.context_distribution == contexts.NO_DISTRIBUTION:
+        # Context-distribution training (docs/archive/design): per-slot contexts, one
+        # compiled call per round, tests on the training contexts and the held-out regions. None when off.
+        context_setup = contexts.context_training_setup(
+            env_name,
+            config.context_distribution,
+            learner,
+            curriculum_settings=contexts.CurriculumSettings.from_flags(config),
+            protocol_name=config.evaluation_protocol,
+            reference=config.reference,
+            environment_overrides=environment_overrides,
+            arm_variant=config.arm_variant,
+            num_timesteps=int(config.num_timesteps),
+            num_evals=config.num_evals,
+            num_envs=config.num_envs,
+            batch_size=config.batch_size,
+            unroll_length=config.unroll_length,
+            num_minibatches=config.num_minibatches,
+        )
+        if context_setup is None:
             run_name = f"{env_name}_Level_{difficulty}_{alg_name}_seed{seed}_{timestamp}"
         else:
-            run_name = f"{env_name}_ctx_{contexts.spec_label(config.context_distribution)}_{alg_name}_seed{seed}_{timestamp}"
+            run_name = f"{env_name}_ctx_{context_setup.run_name_fragment}_{alg_name}_seed{seed}_{timestamp}"
 
         # Build vision kwargs. Pixel-obs wrapping happens inside the training function
         vision_kwargs = None
@@ -131,18 +163,6 @@ def main():
         print(f"Training environment '{env_name}' instantiated with difficulty {difficulty}.")
         print(f"Evaluation environment '{env_name}' instantiated with difficulty {difficulty}.")
 
-        # Context-distribution training (docs/acl): per-slot contexts, one
-        # compiled call per round, evaluation on w and Uniform(Ω). None when off.
-        context_setup = contexts.context_training_setup(
-            env_name,
-            config.context_distribution,
-            config.deployment_distribution,
-            num_timesteps=int(config.num_timesteps),
-            num_envs=config.num_envs,
-            batch_size=config.batch_size,
-            unroll_length=config.unroll_length,
-            num_minibatches=config.num_minibatches,
-        )
         if config.record_episodes < 0:
             raise ValueError(f"--record_episodes must be 0 or more, got {config.record_episodes}")
         if context_setup is None and config.record_episodes > 0:
@@ -174,10 +194,7 @@ def main():
         )
 
         if config.store_model:
-            root_dir = Path(__file__).parent.parent.resolve()  # repo root, not training/
-            ckpt_root = root_dir / config.model_dir / run_name
-            os.makedirs(ckpt_root, exist_ok=True)
-            cfg["save_checkpoint_path"] = ckpt_root
+            cfg["save_checkpoint_path"] = checkpoint.run_checkpoint_directory()
 
         progress_fn = wandb_progress_fn(verbose=not config.quiet)
 
@@ -185,13 +202,16 @@ def main():
         train_fn_base = get_algorithm_train_fn(alg_name)
         train_kwargs = filter_kwargs_for_fn(train_fn_base, cfg)
 
+        training_log = context_setup.training_log_recorder() if context_setup is not None else None
         if context_setup is not None:
-            context_kwargs = context_setup.train_kwargs()
+            context_kwargs = context_setup.train_kwargs(training_log)
             if config.record_episodes > 0:
                 # Under the run directory, so W&B uploads the records with the run's files.
                 context_kwargs["episode_recorder"] = EpisodeRecorder(
                     directory=Path(wandb.run.dir) / RECORDS_DIRECTORY, env_name=env_name, run_name=run_name,
                     arm=context_setup.arm, num_episodes=config.record_episodes,
+                    sensors_key=contexts.SENSORS_KEY, context_key=contexts.TRANSITION_CONTEXT_KEY,
+                    written=hand_to_run,
                 )
             unsupported = set(context_kwargs) - set(filter_kwargs_for_fn(train_fn_base, context_kwargs))
             if unsupported:
@@ -235,6 +255,8 @@ def main():
         )
         print("Training finished.")
         performance_tracker.finish()
+        if training_log is not None:
+            hand_to_run(training_log.log().save(Path(wandb.run.dir)))
 
         if not config.skip_rollout:
             print(f"\nPerforming rollout evaluation...")

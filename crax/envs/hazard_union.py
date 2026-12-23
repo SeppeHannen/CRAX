@@ -2,7 +2,7 @@
 
 A hazard count is the size of MuJoCo arrays, so the levels of a hazard suite
 are, as written in ``difficulty.py``, three different compiled programs. To
-make them three *contexts* of one program (``docs/acl/design/hazard_activation.md``),
+make them three *contexts* of one program (``docs/archive/design/hazard_activation.md``),
 the environment is built from the **union**: every ``(type, collidable)`` group
 any level uses, at that group's maximum count. A level is then the per-group
 active counts, read from the context, with everything else parked.

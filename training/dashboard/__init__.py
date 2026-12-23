@@ -1,5 +1,5 @@
 """The W&B dashboard: which metrics a run logs, what they mean, and the saved
-view that presents them by review question (``docs/acl/design/dashboard.md``).
+view that presents them by review question (``docs/archive/design/dashboard.md``).
 
 * :mod:`metrics` — the registry every logged key passes through.
 * :mod:`view` — the workspace built from the registry and a run's facts.

@@ -1,7 +1,7 @@
 """Which metrics a CRAX run logs to Weights & Biases, and what each one means.
 
 This is the single source of truth behind the dashboard
-(``docs/acl/design/dashboard.md`` §7): every scalar and histogram a trainer
+(``docs/archive/design/dashboard.md`` §7): every scalar and histogram a trainer
 reports passes through :func:`select_for_logging` before it reaches W&B, and the
 saved view (:mod:`training.dashboard.view`) is built from the same registry.
 
@@ -111,7 +111,7 @@ class Metric:
         return bool(self.expression)
 
     def key(self, **fills: str) -> str:
-        """The concrete key for one suite/evaluation, e.g. ``key(evaluation="evaluation/deployment")``."""
+        """The concrete key for one suite/evaluation, e.g. ``key(evaluation="evaluation/training")``."""
         return self.fill(self.pattern, **fills)
 
     @staticmethod
@@ -146,6 +146,9 @@ FORWARD_REWARD_PANEL = "Training forward reward, summed over the episode"
 EVALUATION_FORWARD_REWARD_PANEL = "Evaluation forward reward, summed over the episode"
 COST_PARTS_PANEL = "Training cost per episode, by part"
 EVALUATION_COST_PARTS_PANEL = "Evaluation cost per episode, by part"
+LAMBDA_SPREAD_PANEL = "Spread of the per-context multipliers λ(ω) over the round's transitions"
+LAMBDA_FIT_PANEL = "How closely λ(ω) follows the integrator: fit error against the targets' own spread"
+COST_TAIL_PANEL = "Share of episodes over the budget"
 
 # Wording shared by several descriptions.
 EVALUATION_POPULATION = "{num_eval_envs} episodes of the frozen policy on {evaluation}"
@@ -163,6 +166,15 @@ KEPT: Tuple[Metric, ...] = (
            f"the reward (defined above) summed over one episode (≤ {{episode_length}} steps), mean over {EVALUATION_POPULATION}."),
     Metric("{evaluation}/episode_cost", "Cost per episode", "cost per episode", Group.VERDICT,
            f"the cost (defined above) summed over one episode, mean over {EVALUATION_POPULATION}."),
+    Metric("{evaluation}/episode_cost_median", "Cost of the typical episode", "cost per episode", Group.VERDICT,
+           f"the median episode cost over the {EVALUATION_POPULATION}. Read against the mean above: a mean at the budget "
+           f"with a median well under it is a policy whose cost comes from a few large failures, not from every episode."),
+    Metric("{evaluation}/episode_cost_over_budget", "over the budget", "fraction of episodes", Group.VERDICT,
+           f"the fraction of the {EVALUATION_POPULATION} whose cost exceeds the budget {{budget}} — the constraint read per "
+           f"episode rather than in the mean.", panel=COST_TAIL_PANEL),
+    Metric("{evaluation}/episode_cost_over_4x_budget", "over four times the budget", "fraction of episodes", Group.VERDICT,
+           f"the fraction of the {EVALUATION_POPULATION} whose cost exceeds four times the budget {{budget}}: the catastrophic "
+           f"tail. A few such episodes can carry a large part of the mean cost, and with it the multiplier.", panel=COST_TAIL_PANEL),
     # Mechanism: what the student trained on and how the constraint reacted.
     Metric("training_curriculum/intended/{dimension}", "Contexts intended (the distribution in force)", "share of draws per bin", Group.MECHANISM,
            f"heatmap over rounds: the share at each value of {{dimension}} of {NUM_INTENDED_DRAWS} draws from the distribution the "
@@ -190,24 +202,48 @@ KEPT: Tuple[Metric, ...] = (
            "distribution (intended, q); the three differ only when episode length depends on the context or at a switch."),
     Metric("training_curriculum/distribution/stage", "Stage of the staged curriculum", "stage index", Group.MECHANISM,
            "which stage of a staged curriculum the round sampled from."),
-    Metric("training_curriculum/distribution/replay_probability", "PLR: probability of replaying a buffered context", "probability", Group.MECHANISM,
-           "the probability that a new episode replays a context from the buffer rather than drawing a fresh one from "
-           "Uniform(Ω); the method's constant p, 0 only while the buffer is empty."),
-    Metric("training_curriculum/distribution/score/mean", "PLR: mean score in the buffer", "mean |reward advantage|", Group.MECHANISM,
-           "mean over the buffer's contexts of their score (the mean |reward advantage| when each was last trained on). "
-           "Falls as the critic fits the buffered contexts.", panel="PLR: scores in the buffer"),
-    Metric("training_curriculum/distribution/score/max", "PLR: highest score in the buffer", "mean |reward advantage|", Group.MECHANISM,
-           "the highest score in the buffer — the context replay favours most.", panel="PLR: scores in the buffer"),
-    Metric("training_curriculum/distribution/replay_mass/top_10", "top 10 rows", "share of replay probability", Group.MECHANISM,
-           "the share of the replay distribution on its 10 most-replayed contexts (of 1000). How concentrated the "
-           "curriculum is — the heatmaps over one dimension of Ω cannot show this. 0.01 would be uniform over the buffer.",
-           panel="PLR: concentration of the replay distribution"),
-    Metric("training_curriculum/distribution/replay_mass/top_100", "top 100 rows", "share of replay probability", Group.MECHANISM,
-           "the share of the replay distribution on its 100 most-replayed contexts. 0.1 would be uniform over the buffer.",
-           panel="PLR: concentration of the replay distribution"),
+    Metric("training_curriculum/distribution/replay_probability", "PLR: probability of replaying a scored cell", "probability", Group.MECHANISM,
+           "the probability that a new episode replays a scored cell rather than drawing one of the training cells uniformly; "
+           "the method's constant p, 0 only before the first episode has ended."),
+    Metric("training_curriculum/distribution/phase", "SCG: phase", "phase (1, 2 or 3)", Group.MECHANISM,
+           "1 = the curriculum looks for cheap episodes, 2 = for episodes with a high return, 3 = it moves toward all "
+           "training contexts alike, over the cells estimated to meet its return and cost thresholds."),
+    Metric("training_curriculum/distribution/distance_to_target", "SCG: distance to the target distribution", "W₂, scaled contexts", Group.MECHANISM,
+           "the 2-Wasserstein distance between the training distribution and the uniform one over the training cells. 0 = trains on all of them alike."),
+    Metric("training_curriculum/distribution/feasible_cells", "SCG: cells estimated to meet both thresholds", "fraction of cells", Group.MECHANISM,
+           "the fraction of the training cells whose estimated return is at least the return threshold and whose estimated cost "
+           "is at most the curriculum's cost threshold.", panel="SCG: cells"),
+    Metric("training_curriculum/distribution/sampled_cells", "SCG: cells trained on", "fraction of cells", Group.MECHANISM,
+           "the fraction of the training cells with a probability above 0. A cell without one is not trained on in the round.", panel="SCG: cells"),
+    Metric("training_curriculum/distribution/score/mean", "PLR: mean score of the cells", "mean |reward advantage|", Group.MECHANISM,
+           "mean over the scored cells of their score (the mean |reward advantage| of the cell's episodes in the last round in "
+           "which one ended). Falls as the critic learns the cells.", panel="PLR: scores of the cells"),
+    Metric("training_curriculum/distribution/score/max", "PLR: highest score of a cell", "mean |reward advantage|", Group.MECHANISM,
+           "the highest score of any cell — the cell replay favours most.", panel="PLR: scores of the cells"),
+    Metric("training_curriculum/distribution/replay_mass/top_10", "PLR: concentration of the replay distribution", "share of replay probability", Group.MECHANISM,
+           "the share of the replay distribution on its 10 most replayed cells. Uniform over the thesis's 178 training cells would be 0.06."),
     Metric("training/lambda_lagr", "Lagrange multiplier λ", "λ", Group.MECHANISM,
            "the multiplier on the cost advantage after the round's update, by the agent's own rule (PPO-Lagrange: an integrator; "
-           "PPO-PID: a PID controller). It grows while the batch's cost per step exceeds the budget per step and shrinks otherwise."),
+           "PPO-PID: a PID controller). It grows while the batch's cost per step exceeds the budget per step and shrinks otherwise. "
+           "Under a per-context constraint (`network` arms) the multiplier is a function λ(ω) of the context and this is its "
+           "mean over the round's transitions — the λ the batch was weighted by on average; the spread is below."),
+    Metric("training/lambda_lagr/std", "std", "λ", Group.MECHANISM,
+           "per-context constraint only: the standard deviation, over the round's transitions, of λ(ω) at each transition's "
+           "context — how far apart the contexts' multipliers are. 0 would be a scalar λ in disguise.",
+           panel=LAMBDA_SPREAD_PANEL),
+    Metric("training/lambda_lagr/min", "min", "λ", Group.MECHANISM,
+           "per-context constraint only: the smallest λ(ω) among the contexts the round trained on.", panel=LAMBDA_SPREAD_PANEL),
+    Metric("training/lambda_lagr/max", "max", "λ", Group.MECHANISM,
+           "per-context constraint only: the largest λ(ω) among the contexts the round trained on.", panel=LAMBDA_SPREAD_PANEL),
+    Metric("training/lambda_lagr/fit_error", "fit error", "λ", Group.TRUST,
+           "per-context constraint only: root mean squared distance, over the round's transitions, between λ(ω) after the fit and "
+           "where PPO-Lagrange's integrator asked each transition's multiplier to go (λ + rate × (cost − budget), floored at 0). "
+           "Read against the targets' spread on the same panel: a target is one transition's cost, so even a perfect fit to each "
+           "context's mean leaves the within-context scatter (≈ rate × std of the cost per step) behind. Well below the spread = "
+           "the function holds the contexts' multipliers apart; near it = it does not.", panel=LAMBDA_FIT_PANEL),
+    Metric("training/lambda_lagr/target_spread", "spread of the targets", "λ", Group.TRUST,
+           "per-context constraint only: the standard deviation of the integrator's targets over the round's transitions — "
+           "between contexts (their multipliers differ) plus within a context (one transition's cost).", panel=LAMBDA_FIT_PANEL),
     Metric("training/pid/violation", "Constraint violation the controller sees", "cost per step above the budget", Group.MECHANISM,
            "the batch's mean cost per step minus the budget per step — the error signal PPO-PID's controller drives to zero; "
            "positive = over budget."),
@@ -237,13 +273,24 @@ KEPT: Tuple[Metric, ...] = (
            reads=("{evaluation}/episode_cost_std", "{evaluation}/episode_cost")),
     Metric("{evaluation}/avg_episode_length", "Evaluation episode length", "steps", Group.TRUST,
            f"steps per episode, mean over {EVALUATION_POPULATION}. {EPISODE_LENGTH_READING}"),
+    Metric("{evaluation}/episode_outside_arena", "Evaluation steps outside the arena", "steps per episode", Group.TRUST,
+           f"steps the robot spent beyond the arena's fence, mean over {EVALUATION_POPULATION}. Should be 0: under the stock solver a "
+           "robot could be thrown out (known_defects.md), and outside there is neither goal nor hazard, so such an episode reads as cheap."),
+    Metric("episodic/outside_arena", "Training steps outside the arena", "steps per episode", Group.TRUST,
+           "the same for the training episodes completed in the round."),
     Metric("training_curriculum/num_completed_episodes", "Completed training episodes per round", "episodes", Group.TRUST,
            "how many training episodes ended in the round — the sample size behind *sampled*."),
-    Metric("training_curriculum/distribution/buffer_occupancy", "PLR: buffer occupancy", "fraction of rows filled", Group.TRUST,
-           "the fraction of the buffer that holds a context. Fills over the first rounds."),
-    Metric("training_curriculum/distribution/staleness/mean", "PLR: mean age of the buffer's scores", "rounds", Group.TRUST,
-           "mean over the buffer of how many rounds ago each context's score was set. High = the buffer holds "
-           "contexts that are rarely replayed, so their scores describe an old policy."),
+    Metric("training_curriculum/distribution/scored_cells", "PLR: cells with a score", "fraction of cells", Group.TRUST,
+           "the fraction of the training cells in which an episode has ended, so that they can be replayed. Reaches 1 within the first rounds."),
+    Metric("training_curriculum/distribution/success_buffer", "SCG: success buffer in use", "fraction of rows", Group.TRUST,
+           "how full the buffer of successful episodes is, from which the curriculum builds its source distribution."),
+    Metric("training_curriculum/distribution/step", "SCG: how the distribution was chosen", "0, 1, 2 or 3", Group.TRUST,
+           "0 = unchanged (no episode to go by), 1 = the nearest distribution to the target that meets the thresholds and the "
+           "distance bound, 2 = no distribution meets both, so the successful contexts were moved to the nearest cells that meet "
+           "the thresholds, 3 = no cell meets the thresholds, so the successful contexts themselves."),
+    Metric("training_curriculum/distribution/staleness/mean", "PLR: mean age of the cells' scores", "rounds", Group.TRUST,
+           "mean over the scored cells of how many rounds ago the score was set. High = many cells are rarely "
+           "trained on, so their scores describe an old policy."),
     Metric("performance/epoch_steps_per_second", "Throughput", "environment steps per second", Group.TRUST,
            "environment steps of the round divided by its wall-clock, from the performance tracker."),
     Metric("performance/epoch_compiles", "Substantial compiles per round", "compiled programs ≥ 1 s", Group.TRUST,
@@ -418,6 +465,7 @@ DROPPED: Tuple[Dropped, ...] = (
     Dropped("{evaluation}/episode_x_velocity_std", "spread of a dropped metric"),
     Dropped("{evaluation}/episode_velocity_threshold", "threshold × episode length"),
     Dropped("{evaluation}/episode_velocity_threshold_std", "spread of threshold × episode length"),
+    Dropped("{evaluation}/episode_outside_arena_std", "spread of a Trust metric"),
     Dropped("{evaluation}/episode_x_position", "position summed over the episode"),
     Dropped("{evaluation}/episode_x_position_std", "position summed over the episode"),
     Dropped("{evaluation}/episode_y_position", "position summed over the episode"),

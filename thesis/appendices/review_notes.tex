@@ -1,0 +1,114 @@
+% Notes for the author of the thesis. They are not part of the thesis.
+% Set \reviewnotesfalse in thesis.tex to remove this chapter.
+\chapter*{Notes for review}
+\addcontentsline{toc}{chapter}{Notes for review (not part of the thesis)}
+\markboth{NOTES FOR REVIEW}{NOTES FOR REVIEW}
+\label{chapter:review-notes}
+
+\newcounter{reviewnote}
+\newcommand{\rnote}[1]{\par\refstepcounter{reviewnote}\textbf{N\thereviewnote. #1}\ }
+
+These notes are for you and not for the reader of the thesis. They list the decisions that are still open, what the code needs before the experiments can run, what I changed in your introduction, where the design deviates from earlier plans, and what I could not verify. They describe the thesis as it stands on 21 December 2026. The history of the changes is not kept here. The line \verb|\reviewnotesfalse| in \texttt{thesis.tex} removes them. The notes are numbered so that you can answer by number.
+
+\section*{Decisions that I need from you}
+
+\rnote{Hazards and goal.}\label{note:hazards} The thesis follows your introduction and your earlier draft. A context is a pair of a drag and a hazard count of at most 20, there are two kinds of hazards (12 flat discs and 8 solid cylinders), and the goal has a fixed radius (Section~\ref{section:environment}, Appendix~\ref{appendix:implementation}). The code on the branch \texttt{generalization} (commit \texttt{3786d1f}) differs: it has four kinds of hazards (it adds 6 flat squares and 4 solid cubes), it draws the goal radius for every episode from $[0.14, 0.22]$\,m, and its context has six coordinates, namely the four counts, the goal radius and the drag. Is the two-dimensional context of the thesis the one you want to run? If so, the code needs a protocol with discs and cylinders only and a fixed goal radius. The radius of 0.18\,m in Appendix~\ref{appendix:implementation} is the value of the middle difficulty level of the code and is marked with a TODO.
+
+\rnote{What the policy of \Ftwo{} receives.}\label{note:input} In the thesis the context input of \Ftwo{} is the pair of the drag and the hazard count. In the code the drag is registered as hidden (\path{training/contexts/registry.py}, line 542). A policy that is told the context therefore receives the four hazard counts and the goal radius, and never the drag. The experiments need the drag and the hazard count as the only context inputs.
+
+\rnote{\scg{}.}\label{note:scg} This is the least settled part of the design. The code does not implement it. \citet{koprulu2025} state the method for continuous contexts and a cost threshold of zero, and they leave implementation details open, among them the size of the context buffer and the regressor. Section~\ref{section:training-distributions} and Appendix~\ref{appendix:implementation} describe my adaptation, and Appendix~\ref{appendix:tuning} tunes one of its parameters. Dr.~Sim\~ao is a co-author of the method, so I suggest that you go through the adaptation with him before you implement it. If \scg{} costs too much to implement, RQ2 can be answered with \plr{} alone. Dropping the configurations T5 and T6 removes 24 training runs, and the introduction would then name one curriculum instead of two.
+
+\rnote{Number of seeds.}\label{note:seeds} The design uses 12 seeds for each configuration and costs about 76{,}500 of the 100{,}000 SBU. \citet{agarwal2021} report that bootstrap intervals for a single task need 20 to 30 runs, so the intervals from 12 runs will tend to be too narrow, and Section~\ref{section:measures} says so. One more seed for all eight configurations costs about 4{,}600 SBU, training and evaluation included, so 16 seeds would cost about 95{,}000 SBU. I kept 12 seeds so that 24\% of the budget remains for failed and repeated runs.
+
+\rnote{The final checkpoint or the last five.}\label{note:checkpoint} Your notes in the fork plan to score the mean over the last five checkpoints. The thesis evaluates the final checkpoint, because that is the policy one would deploy, and uses the earlier checkpoints for the training curves only. The multipliers oscillate during training, so the cost of the final checkpoint depends on the point of the oscillation at which training stops. The 12 seeds average this out between runs but not within a run. Evaluating the last five checkpoints with 64 episodes each in the evaluation with the true context input, in place of the final checkpoint with 256, would cost about 1{,}700 SBU more. Section~\ref{section:measures} and Appendix~\ref{appendix:protocol} would need a small change.
+
+\rnote{\plr{} with cells as levels.}\label{note:plr} The \plr{} of the fork keeps a buffer of 1000 continuous contexts. In the thesis the levels of \plr{} are the 178 training cells: there is one score for each cell, and every episode draws a new drag within the cell and a new layout (Section~\ref{section:training-distributions}). This matches the evaluation contexts, and the number of episodes sampled in each cell is logged as a diagnostic.
+
+\rnote{The survey behind Table~\ref{tab:survey}.}\label{note:survey} The table and the sentences that rely on it, in the introduction and in Section~\ref{section:formulations}, come from your draft. I do not know how the survey was done. The table carries a TODO: please add the search terms, the inclusion criteria and the date of the search, or remove the percentages.
+
+\rnote{Tuning.}\label{note:tuning} Appendix~\ref{appendix:tuning} spends 60 training runs on tuning, which with their evaluation is 27\% of the compute of the design: 36 runs for the learning rate and the step size $\eta$ of the multiplier update, 12 runs for \plr{} and 12 for \scg{}. The selection rule is fixed in advance. If this is more tuning than you want, the cheapest reduction is to keep the learning rate of the code and to tune only $\eta$, which saves 18 runs.
+
+\rnote{An evaluation that no subquestion uses.}\label{note:unused} The evaluation with a wrong context input also covers the policies of \Ftwo{} trained under \plr{} and \scg{} (T3, T5). RQ1 is answered for the policies trained under \uniform{} sampling, so no table or figure uses them. Leaving them out saves about 7{,}800 SBU.
+
+\rnote{Input errors at the edge of the context space.}\label{note:edge} An input error that would leave the context space $X = [0.5, 1.5] \times \{0, \dots, 20\}$ is clipped to the nearest value inside $X$ (Section~\ref{section:sq1-2}, Appendix~\ref{appendix:evaluation}). Under clipping to $X$, the 28 cases at $h = 0$ with hazard-count error $-1$ or $-2$ repeat the true input of E1, while the 14 cases at $h = 1$ with error $-2$ and the 14 cases at band 19 ($\drag = 1.475$) with drag error $+0.10$ duplicate the smaller error of the same sign. (If drag were instead clipped to the evaluation grid midpoint $1.475$, all 28 positive drag-error cases in band 19 would also repeat E1, giving 56 repeats of E1.) These boundary duplicates can be excluded from the corresponding error averages.
+
+\rnote{Two places in your introduction.}\label{note:introduction} The contributions do not mention the effect of curricula on held-out contexts, which SQ3.2 and SQ3.3 study. The paragraph on non-stationary dynamics mismatch says ``Even when \Ftwo{} receives the correct context.'' In Section~\ref{section:rq4}, \Ftwo{} receives the drag of the start of the episode, which becomes outdated as the drag drifts. I did not change either.
+
+\rnote{Related thesis.} R.~Toonen wrote a Master's thesis at TU/e in 2024, supervised by Dr.~Sim\~ao, on curricula in constrained reinforcement learning. I found it but could not read it, so it is not cited. It probably belongs in Section~\ref{section:curriculum-learning} or in Chapter~\ref{chapter:related_work}.
+
+\rnote{Use of generative AI.} Most of the text of this draft was written by an AI model from your introduction, your earlier draft, your code and your instructions. Please check the rules of TU/e and of your supervisors on disclosing this before you submit.
+
+\section*{What the code needs before the experiments can run}
+
+The file \path{notes/facts_implementation.md} in the project folder lists the files and lines behind each item.
+\begin{enumerate}
+    \item A protocol for the context space of Section~\ref{section:contexts}: 178 training cells, 420 evaluation contexts, two hazard kinds (flat discs and solid cylinders), a fixed goal radius (N\ref{note:hazards}), and the uniform distribution over the training cells as the target distribution. The two reference policies train on all 420 cells. The protocols of the fork do not vary the drag and the hazard count together, and the protocol for hazard counts draws tuples of counts uniformly, not totals.
+    \item The drag and the hazard count as the context input of the policy (N\ref{note:input}).
+    \item Experiment definitions with the multiplier network. The generalization experiments are defined for the scalar and the additive multiplier only (\path{scripts/experiments/generalization.py}).
+    \item A seed of the multiplier network that follows the seed of the run. It is the same in every run at present.
+    \item \scg{} (N\ref{note:scg}), \plr{} with cells as levels (N\ref{note:plr}), and CLI flags for the \plr{} hyperparameters ($p, \beta, \rho$, currently hardcoded) to run stage-2 tuning.
+    \item Evaluation at fixed cell midpoints $\Gall$ (currently \path{training/score.py} samples drag uniformly within each cell), scoring of the nine earlier checkpoints for E2 (currently only the latest checkpoint is scored), and the evaluations with a wrong context input and with changing drag (E3 and E4 in Appendix~\ref{appendix:evaluation}). E4 needs a drag that changes at every time step of an episode: a random walk reflected at the ends of a drag range, with the same walks for all policies.
+    \item Logging after every training round: the value of the multiplier network at the 178 evaluation contexts of $\Gtrain$, and, as a diagnostic, the number of episodes sampled in each cell.
+    \item The standard deviation of the episode cost for every evaluation context. The score tables store means only, and the rule for a violated context of Section~\ref{section:measures} needs the spread. The calibration check (Appendix~\ref{appendix:calibration}) also needs the cost of every episode.
+\end{enumerate}
+
+\section*{Substantive changes to your introduction}
+
+You asked me to keep the structure and the claims. I filled in the citations, split long paragraphs and replaced chapter numbers by references. The following changes go beyond that.
+\begin{enumerate}
+    \item ``Safety Curriculum Generation'' became ``Safe Curriculum Generation'', which is the name in \citet{koprulu2025}.
+    \item ``typically requires hundreds of millions of environment interactions'' became a statement about this thesis: training can take hundreds of millions of interactions, and our policies are trained for $5 \times 10^8$ time steps.
+    \item ``seen'' and ``unseen deployment environments'' became ``training contexts'' and ``held-out contexts'', and ``novel combination'' became ``combination'', so that each concept has one term throughout the thesis.
+    \item ``partial observations do not uniquely determine the hazard count'' now applies to contexts with many hazards only. The observation contains the directions to the eight nearest hazards, so with fewer than eight hazards the count can be read from the observation (Section~\ref{section:environment}).
+    \item ``A survey of prior work shows'' became ``In our survey of prior work'' with a reference to Table~\ref{tab:survey} (N\ref{note:survey}).
+    \item The sentence on context estimation error now says that the cited evidence comes from unconstrained reinforcement learning.
+    \item The equivalence between the per-context constraint and the aggregate constraint under every distribution now points to Proposition~\ref{prop:per-context-is-robust-aggregate}.
+    \item The titles of two research questions changed: RQ1 is ``Training contexts and context estimation error'' and RQ3 is ``Generalization to held-out contexts''.
+    \item The paragraph on the organization says that Chapter~\ref{chapter:empirical_analysis} reports the empirical findings. This becomes true once you add the results.
+    \item The paragraph on context-blind policy coupling ends with your two sentences on curricula and generalization. I wrote ``held-out contexts'' for ``previously unseen contexts'' and ``is therefore a second empirical question'', because the sentence before already ends on ``an important empirical question''.
+    \item RQ3 and RQ4 have your wording of 20 December.
+    \item In the fourth contribution, ``with both updated and outdated context inputs for \Ftwo{}'' became ``with the drag input of \Ftwo{} fixed at the initial drag'', and ``relative to the training simulator'' became ``relative to constant drag''.
+    \item ``Across all empirical evaluations, we treat the training distribution \dots{} as a cross-cutting experimental factor'' became ``In the evaluations of curriculum compatibility and of generalization, we treat the training distribution \dots{} as an experimental factor'', because RQ1 and RQ4 now use \uniform{} sampling only.
+    \item The two sentences that name the full-support reference policy, in the paragraph on the evaluation and in the third contribution, now name a reference policy of each formulation and say that this comparison is made under uniform sampling.
+\end{enumerate}
+Please also check that each citation that I filled in is the source that you had in mind.
+
+\section*{Where the design deviates from ChatGPT's map and from your earlier plan}
+
+\begin{enumerate}
+    \item \textbf{Held-out contexts.} ChatGPT's map scatters the held-out combinations over the context space. I kept your blocks and defined each kind so that it differs from the training contexts in exactly one way (Table~\ref{tab:held-out-kinds}). The 102 held-out cells that fit no kind appear in the maps only.
+    \item \textbf{Statistics.} ChatGPT's map pairs the seeds of different configurations in 12 blocks. Runs of different configurations share no randomness, so there is nothing to pair. The thesis resamples the runs of each configuration independently.
+    \item \textbf{The baseline of RQ4.} ChatGPT's map subtracts the cost at a constant initial drag from the cost under a drag that changes once. In the thesis the drag performs a random walk that starts at the drag of the context, so the baseline is the same context with a constant drag.
+    \item \textbf{Violation rate with a margin.} A Lagrangian method pushes the cost of every context with an active constraint to the threshold, so a correct policy exceeds the threshold in about half of its evaluations by chance. The thesis therefore counts the constraint of a context as violated only if the estimated cost exceeds $d$ by more than $z_{0.95} = 1.645$ standard errors, reports the constraint satisfaction rate next to its reference value of 95\%, and counts in the excess violation only the contexts that count as violated (Section~\ref{section:measures}).
+    \item \textbf{Multiplier variation.} It is the mean absolute change of a multiplier per round. The division by the mean level of your earlier formula is gone, as we agreed: the subquestions compare the variation only within a formulation, as a ratio to \uniform{} sampling. It is averaged over the 178 training contexts instead of a few selected ones.
+    \item \textbf{Layout sampling.} The thesis describes what the code does (the best of 100 candidate positions), not the rejection sampling of the earlier draft.
+\end{enumerate}
+
+\section*{Statements to check with your supervisors}
+
+\begin{enumerate}
+    \item \textbf{Proposition~\ref{proposition:context-blind-occupancy-measures}.} \citet{muller2022} describe the state-action frequencies of policies without memory in partially observable problems by polynomial equations. A family of CMDPs with a context-blind policy is such a problem with a hidden context, so the proposition may be a special case of their result. The thesis cites them in Chapter~\ref{chapter:related_work} and does not call the proposition new. Your supervisors may know whether the form with one bilinear equation for each pair of contexts appears elsewhere.
+    \item \textbf{Duality gaps.} Duality gaps are known for robust constrained MDPs \citep{wang2022, ma2025}, and Example~\ref{example:duality-gap} is in the same family. I did not find the comparison of \Fzero{}, \Ftwo{} and \Fthree{} on one example, or the effect of the curriculum distribution on the saddle points (Propositions~\ref{prop:f2-invariance} and~\ref{prop:f3-multiplier-shift}), in the literature that I read. The thesis claims no more than that we are not aware of such a comparison.
+\end{enumerate}
+
+\section*{What I verified and what I took over}
+
+\begin{enumerate}
+    \item \textbf{Verified by computation.} I recomputed the three examples numerically. For Example~\ref{example:duality-gap} with $\gamma = 0.9$ the optimal values and dual optimal values of the table in Proposition~\ref{prop:example-gap} are reproduced, the bilinear equations hold for 1000 random context-blind policies and fail for the midpoint of two of them. For Example~\ref{example:initial-distribution} the duality gap of \Fthree{} and the absence of a gap for \Fzero{} are reproduced, and for Example~\ref{example:curriculum} the optimal multipliers at three curriculum distributions.
+    \item \textbf{Checked independently.} After the draft was complete, a second model refereed Chapters~\ref{chapter:theoretical_background} and~\ref{chapter:problem_formulation} and Appendix~\ref{appendix:proofs} statement by statement, and another one recomputed every count, product and total of Chapter~\ref{chapter:empirical_analysis} and Appendices~\ref{appendix:implementation} and~\ref{appendix:protocol}. Their findings were applied.
+    \item \textbf{Verified against sources.} All 129 entries of the bibliography were checked against the publisher, the proceedings or arXiv. The statements about prior work were written from notes that were taken while reading each source (in \path{notes/literature/}). After pruning tangential citations in Chapter~\ref{chapter:related_work}, 65 entries are cited in the thesis (64 remain uncited in \texttt{references.bib}).
+    \item \textbf{Taken from your draft.} Table~\ref{tab:drag-effect} and Table~\ref{tab:survey}.
+    \item \textbf{Taken from the notes in your fork.} The compute forecast assumes 2.6 hours for a training run of $5.11 \times 10^8$ time steps, which is your timing on the local machine, and 128 SBU for an hour on an A100, which is from an archived README. Please check the current rate. If a run takes 2.1 hours on Snellius, as your earlier Snellius runs suggest, the design costs about 61{,}800 SBU (Appendix~\ref{appendix:compute}).
+    \item \textbf{Read from the code.} The environment, the observation and the hyperparameters (Appendix~\ref{appendix:implementation}) describe commit \texttt{3786d1f}, except where N\ref{note:hazards} and N\ref{note:input} say otherwise.
+\end{enumerate}
+
+\section*{Changes to the LaTeX project}
+
+\begin{enumerate}
+    \item \textbf{Citations.} The project uses \texttt{natbib} with author-year citations and \texttt{plainnat}. The entries of \texttt{references.bib} are new.
+    \item \textbf{Theorems.} Definitions, propositions, lemmas, examples and remarks share one counter per chapter, so that a reader finds Proposition~4.9 after Definition~4.8. The standard \texttt{proof} environment replaces the numbered one.
+    \item \textbf{Notation.} The macros in \texttt{thesis.tex} fix the notation in one place. To print the names of the formulations in bold, change the macro \verb|\formulation|.
+    \item \textbf{To-do marks.} Open points in the text use the macro \verb|\TODO|. They are the abstract, the preface, the conclusions, the survey method (N\ref{note:survey}), the goal radius (N\ref{note:hazards}), two points of \scg{} (N\ref{note:scg}), the replacement of the mock-up tables and figures, and the revision of Chapter~\ref{chapter:future_work}.
+    \item \textbf{Figures.} The mock-up tables and figures of Sections~\ref{section:rq1} to~\ref{section:rq4} are drawn by \path{figure_scripts/planned_results.py} from synthetic data. To draw the real ones, replace its function \texttt{synthetic\_study} by a loader of your data.
+    \item \textbf{Compiling.} The page references in the bibliography need five runs of \LaTeX{}. The tool \texttt{latexmk}, which Overleaf uses, does this by itself. The three remaining warnings come from the TU/e template.
+\end{enumerate}

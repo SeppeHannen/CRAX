@@ -1,4 +1,4 @@
-"""The episode review (docs/acl/design/episode_review.md): recording the
+"""The episode review (docs/archive/design/episode_review.md): recording the
 evaluation episodes a run already simulates, with the learner's view of every
 step, and serving them to the review page.
 
@@ -27,6 +27,8 @@ from training.agents.ppo import networks as ppo_networks
 from training.agents.ppo_lag import losses as ppo_lag_losses
 from training.agents.ppo_lag.train import train as train_ppo_lag
 from training.evaluation import TRANSITION_SCENE_KEY, EpisodeRecord, EpisodeRecorder, LearnerView, SceneWrapper, records_under
+from training.evaluation.record import METADATA_KEY
+from training.evaluation.scene import Scene
 from training.evaluation.recorder import EvaluationRecording, _episode_length
 from training.review.library import Library
 from training.review.server import ReviewServer
@@ -38,7 +40,7 @@ RENDERING = pytest.mark.skipif("MUJOCO_GL" not in os.environ, reason="rendering 
 def _record(length: int = 5, **overrides: Any) -> EpisodeRecord:
     per_step = lambda *shape: np.arange(np.prod((length, *shape)), dtype=np.float32).reshape(length, *shape)
     fields: Dict[str, Any] = dict(
-        env_name=ENV_NAME, run_name="run", arm="uniform", evaluation_name="deployment", environment_steps=640, episode_index=1,
+        env_name=ENV_NAME, run_name="run", arm="uniform", evaluation_name="training", environment_steps=640, episode_index=1,
         context=np.asarray([1.5], np.float32), qpos=per_step(15), qvel=per_step(14), mocap_pos=per_step(0, 3), mocap_quat=per_step(0, 4),
         observation=per_step(27), action=per_step(8), reward=per_step(), cost=per_step(), value=per_step(), cost_value=per_step(),
         lagrange_multiplier=per_step(), reward_advantage=per_step(), cost_advantage=per_step(), lagrangian_advantage=per_step(),
@@ -54,13 +56,33 @@ def _record(length: int = 5, **overrides: Any) -> EpisodeRecord:
 def test_record_round_trips_through_its_file_and_names_itself(tmp_path):
     record = _record()
     path = record.save(tmp_path)
-    assert path.name == "000000000640_deployment_01.episode.npz"
+    assert path.name == "000000000640_training_01.episode.npz"
     loaded = EpisodeRecord.load(path)
-    assert loaded.key == record.key == ("uniform", 640, "deployment", 1)
+    assert loaded.key == record.key == ("uniform", 640, "training", 1)
     for name in ("qpos", "observation", "reward", "lagrangian_advantage", "context"):
         np.testing.assert_array_equal(getattr(loaded, name), getattr(record, name))
     assert loaded.length == 5 and loaded.episode_return == pytest.approx(10.0) and loaded.episode_cost == pytest.approx(10.0)
     assert [r.key for r in records_under(tmp_path)] == [record.key]
+
+
+def test_a_record_of_a_run_from_pixels_is_refused_with_the_tag_that_reads_it(tmp_path):
+    """Records written at the tag experiments-2026-10 by a run from pixels hold the camera frames
+    as ``image_<i>`` arrays; this code no longer reads them and says where the code that does is.
+    A state-based record of that time (it names an empty list of image parts) loads as before."""
+    import json
+
+    path = _record().save(tmp_path)
+    with np.load(path) as contents:
+        arrays = {name: contents[name] for name in contents.files}
+    metadata = json.loads(str(arrays.pop(METADATA_KEY)))
+    state_based = tmp_path / "state_based.episode.npz"
+    np.savez_compressed(state_based, **arrays, **{METADATA_KEY: np.asarray(json.dumps({**metadata, "image_parts": []}))})
+    assert EpisodeRecord.load(state_based).key == _record().key
+    from_pixels = tmp_path / "from_pixels.episode.npz"
+    np.savez_compressed(from_pixels, **arrays, image_0=np.zeros((5, 2, 2, 3), np.uint8),
+                        **{METADATA_KEY: np.asarray(json.dumps({**metadata, "image_parts": ["pixels/vision"]}))})
+    with pytest.raises(ValueError, match="experiments-2026-10"):
+        EpisodeRecord.load(from_pixels)
 
 
 def test_record_refuses_arrays_of_the_wrong_length_or_shape():
@@ -152,6 +174,33 @@ def test_learner_view_is_the_learning_signals_values_and_unstandardised_lagrangi
     np.testing.assert_allclose(other.reward_advantage[0, :3], view.reward_advantage[0, :3], rtol=1e-5)
 
 
+def test_critic_estimates_in_pieces_equal_the_estimates_in_one_pass():
+    """The trainer reads a round's critics in minibatch-sized pieces (a vision encoder over every
+    frame of a round at once exceeded the GPU); the estimates are the same, and the Lagrangian
+    standardisation stays over the whole batch."""
+    obs, actions = 6, 2
+    network = ppo_networks.make_ppo_networks(obs, actions, running_statistics.normalize, cost_value_hidden_layer_sizes=(16,))
+    keys = jax.random.split(jax.random.PRNGKey(5), 4)
+    params = ppo_lag_losses.PPONetworkParams(
+        policy=network.policy_network.init(keys[0]), value=network.value_network.init(keys[1]),
+        cost_value=network.cost_value_network.init(keys[2]), encoder=None,
+    )
+    normalizer = running_statistics.init_state(specs.Array((obs,), jnp.float32))
+    data = _batch(keys[3], batch=12, steps=7, obs=obs, actions=actions)
+    constants = dict(ppo_network=network, discounting=0.9, reward_scaling=0.5, gae_lambda=0.95)
+    whole = ppo_lag_losses.critic_estimates(params, normalizer, data, **constants)
+    in_pieces = ppo_lag_losses.critic_estimates(params, normalizer, data, pieces=4, **constants)
+    for field in ("value", "cost_value", "reward_advantage", "cost_advantage"):
+        assert getattr(in_pieces, field).shape == (7, 12)
+        np.testing.assert_allclose(getattr(in_pieces, field), getattr(whole, field), rtol=1e-5, atol=1e-6)
+    lam = jnp.asarray([0.7])
+    whole_signals = ppo_lag_losses.compute_learning_signals(params, normalizer, data, lam, normalize_advantage=True, **constants)
+    piece_signals = ppo_lag_losses.compute_learning_signals(params, normalizer, data, lam, normalize_advantage=True, pieces=4, **constants)
+    np.testing.assert_allclose(piece_signals[ppo_lag_losses.Signal.LAGRANGIAN_ADVANTAGE], whole_signals[ppo_lag_losses.Signal.LAGRANGIAN_ADVANTAGE], rtol=1e-5, atol=1e-6)
+    with pytest.raises(ValueError, match="equal pieces"):
+        ppo_lag_losses.critic_estimates(params, normalizer, data, pieces=5, **constants)
+
+
 # --------------------------------------------------------------------------- #
 # End to end: a tiny run records, the library indexes, the server serves
 # --------------------------------------------------------------------------- #
@@ -162,23 +211,54 @@ STEPS_PER_ROUND = 8 * 5 * 2
 NUM_TIMESTEPS = STEPS_PER_ROUND * 6
 
 
-@pytest.fixture(scope="module")
-def recorded_run(tmp_path_factory) -> Tuple[pathlib.Path, C.ContextTrainingSetup]:
-    directory = tmp_path_factory.mktemp("episodes")
-    setup = C.context_training_setup(ENV_NAME, "uniform", "level:3", num_timesteps=NUM_TIMESTEPS, num_envs=8, batch_size=8,
-                                     unroll_length=5, num_minibatches=2)
-    recorder = EpisodeRecorder(directory, ENV_NAME, "tiny_run", setup.arm, num_episodes=2)
+LEARNERS = {
+    "scalar_blind": C.Learner(constraint="scalar", policy_context="blind"),
+    "network_told": C.Learner(constraint="network", policy_context="told"),
+}
+
+
+def _record_a_run(directory: pathlib.Path, learner: C.Learner) -> C.ContextTrainingSetup:
+    setup = C.context_training_setup(ENV_NAME, "uniform", learner, curriculum_settings=C.CurriculumSettings(), protocol_name=C.NO_PROTOCOL, reference=False, environment_overrides={}, num_timesteps=NUM_TIMESTEPS,
+                                     num_evals=TINY["num_evals"], num_envs=8, batch_size=8, unroll_length=5, num_minibatches=2)
+    recorder = EpisodeRecorder(directory, ENV_NAME, "tiny_run", setup.arm, num_episodes=2, sensors_key=C.SENSORS_KEY, context_key=C.TRANSITION_CONTEXT_KEY, written=lambda path: None)
     assert recorder.recording == EvaluationRecording(2, ("cost", "truncation", TRANSITION_SCENE_KEY, C.TRANSITION_CONTEXT_KEY))
     train_ppo_lag(environment=envs.get_environment(ENV_NAME, level=1, backend="mjx"), num_timesteps=NUM_TIMESTEPS, seed=0,
-                  progress_fn=lambda *_: None, safety_bound=25.0, **TINY, **setup.train_kwargs(), episode_recorder=recorder)
-    return directory, setup
+                  progress_fn=lambda *_: None, safety_bound=25.0, initial_lambda_lagr=0.1, **TINY, **setup.train_kwargs(training_log=None),
+                  episode_recorder=recorder)
+    return setup
+
+
+@pytest.fixture(scope="module")
+def recorded_run(tmp_path_factory) -> Tuple[pathlib.Path, C.ContextTrainingSetup]:
+    """A run under the published learner (scalar λ, blind policy); what the review page is tested on."""
+    directory = tmp_path_factory.mktemp("episodes")
+    return directory, _record_a_run(directory, LEARNERS["scalar_blind"])
+
+
+def test_records_under_a_per_context_constraint_carry_the_multiplier_of_each_episodes_context(tmp_path):
+    """Under λ(ω) with a told policy the recorded λ is the constraint's lookup at the episode's
+    context (so it differs between contexts), and the observation recorded is the sensors part
+    of the {sensors, context} dict — the context is the record's own field."""
+    _record_a_run(tmp_path, LEARNERS["network_told"])
+    records = list(records_under(tmp_path))
+    assert len(records) == 6  # two episodes at each of the three evaluations
+    for record in records:
+        assert record.observation.shape[1] == 27, "the sensors, not the {sensors, context} dict"
+        assert np.isfinite(record.lagrange_multiplier).all() and (record.lagrange_multiplier >= 0).all()
+        np.testing.assert_allclose(record.lagrangian_advantage, record.reward_advantage - record.lagrange_multiplier * record.cost_advantage, atol=1e-5)
+        # one episode, one context, one λ: the lookup is per transition but the context does not change within an episode
+        np.testing.assert_allclose(record.lagrange_multiplier, record.lagrange_multiplier[0], atol=1e-6)
+    # at step 0 the function is the constant `initial_lambda_lagr` everywhere (design doc §1): every record agrees
+    initial = [float(r.lagrange_multiplier[0]) for r in records if r.environment_steps == 0]
+    np.testing.assert_allclose(initial, 0.1, atol=1e-5)
+    assert len({tuple(np.round(r.context, 3)) for r in records}) > 1, "uniform draws more than one context"
 
 
 def test_every_evaluation_of_a_run_leaves_its_first_episodes_as_records(recorded_run):
     directory, setup = recorded_run
     records = list(records_under(directory))
-    expected_keys = {("uniform", step, target, k) for step in (0, 3 * STEPS_PER_ROUND, 6 * STEPS_PER_ROUND)
-                     for target in (C.DEPLOYMENT_EVALUATION, C.UNIFORM_EVALUATION) for k in (0, 1)}
+    expected_keys = {(setup.arm, step, C.TRAINING_EVALUATION, k) for step in (0, 3 * STEPS_PER_ROUND, 6 * STEPS_PER_ROUND) for k in (0, 1)}
+    assert setup.arm == "uniform scalar blind"  # the arm names the learner too; records carry it
     assert {r.key for r in records} == expected_keys
     for record in records:
         assert record.env_name == ENV_NAME and record.run_name == "tiny_run"
@@ -187,21 +267,20 @@ def test_every_evaluation_of_a_run_leaves_its_first_episodes_as_records(recorded
         assert bool(setup.suite.space.contains(jnp.asarray(record.context)[None])[0])
         np.testing.assert_allclose(record.lagrangian_advantage, record.reward_advantage - record.lagrange_multiplier * record.cost_advantage, atol=1e-5)
         assert all(np.isfinite(getattr(record, name)).all() for name in ("value", "cost_value", "reward_advantage", "cost_advantage"))
-    deployment = [r for r in records if r.evaluation_name == C.DEPLOYMENT_EVALUATION]
-    assert all(np.allclose(r.context, setup.suite.level(3)) for r in deployment)  # w is the point mass on level 3
 
 
 def test_recorder_refuses_an_unroll_of_the_wrong_width(tmp_path):
-    recorder = EpisodeRecorder(tmp_path, ENV_NAME, "run", "uniform", num_episodes=2)
+    recorder = EpisodeRecorder(tmp_path, ENV_NAME, "run", "uniform", num_episodes=2, sensors_key=C.SENSORS_KEY, context_key=C.TRANSITION_CONTEXT_KEY, written=lambda path: None)
     with pytest.raises(ValueError, match="recorded 1 episodes"):
-        recorder.record("deployment", 0, _unroll(width=1), _view(width=1))
+        recorder.record("training", 0, _unroll(width=1), _view(width=1))
 
 
-def _unroll(width: int, steps: int = 3) -> types.Transition:
+def _unroll(width: int, steps: int = 3, observation: Any = None) -> types.Transition:
     z = lambda *shape: jnp.zeros((steps, width, *shape))
-    return types.Transition(observation=z(4), action=z(2), reward=z(), discount=jnp.ones((steps, width)), next_observation=z(4),
+    return types.Transition(observation=z(4) if observation is None else observation, action=z(2), reward=z(),
+                            discount=jnp.ones((steps, width)), next_observation=z(4),
                             extras={"state_extras": {"cost": z(), "truncation": z(), C.TRANSITION_CONTEXT_KEY: z(1),
-                                                     TRANSITION_SCENE_KEY: {"qpos": z(3), "qvel": z(3), "mocap_pos": z(0, 3), "mocap_quat": z(0, 4)}}})
+                                                     TRANSITION_SCENE_KEY: Scene(qpos=z(3), qvel=z(3), mocap_pos=z(0, 3), mocap_quat=z(0, 4))}})
 
 
 def _view(width: int, steps: int = 3) -> LearnerView:
@@ -212,7 +291,7 @@ def _view(width: int, steps: int = 3) -> LearnerView:
 def test_trainer_refuses_a_recorder_without_the_agents_learner_view():
     from training.agents.ppo import train as ppo_train
 
-    recorder = EpisodeRecorder(pathlib.Path("/nonexistent"), ENV_NAME, "run", "uniform", num_episodes=1)
+    recorder = EpisodeRecorder(pathlib.Path("/nonexistent"), ENV_NAME, "run", "uniform", num_episodes=1, sensors_key=C.SENSORS_KEY, context_key=C.TRANSITION_CONTEXT_KEY, written=lambda path: None)
     with pytest.raises(ValueError, match="learner_view_fn"):
         ppo_train.train(environment=envs.get_environment(ENV_NAME, level=1, backend="mjx"), num_timesteps=80, episode_length=20,
                         num_envs=4, batch_size=4, num_minibatches=1, unroll_length=5, episode_recorder=recorder)
@@ -237,14 +316,14 @@ def _get(url: str) -> Tuple[int, str, bytes]:
 def test_library_summarises_without_loading_the_scene(recorded_run):
     directory, _ = recorded_run
     library = Library.from_directories("tiny_group", [directory])
-    assert len(library.episodes) == 12 and library.env_names == (ENV_NAME,)
+    assert len(library.episodes) == 6 and library.env_names == (ENV_NAME,)
     summary = library.episodes[0]
     record = library.record(0)
     assert (summary.arm, summary.environment_steps, summary.evaluation_name, summary.episode_index) == record.key
     assert summary.length == record.length and summary.episode_return == pytest.approx(record.episode_return)
     assert summary.context == tuple(float(v) for v in record.context)
     with pytest.raises(IndexError):
-        library.summary(12)
+        library.summary(6)
     with pytest.raises(FileNotFoundError):
         Library.from_directories("empty", [directory / "nowhere"])
 
@@ -256,7 +335,7 @@ def test_server_serves_the_page_the_library_and_an_episodes_traces(review_server
     status, _, body = _get(url + "/static/app.js")
     assert status == 200 and b"openEpisode" in body
     library = json.loads(_get(url + "/api/library")[2])
-    assert library["group"] == "tiny_group" and len(library["episodes"]) == 12
+    assert library["group"] == "tiny_group" and len(library["episodes"]) == 6
     assert library["default_camera"] in library["environments"][ENV_NAME]["cameras"]
     assert library["environments"][ENV_NAME]["control_dt"] > 0
     episode = json.loads(_get(url + "/api/episode/0")[2])

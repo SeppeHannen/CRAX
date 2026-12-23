@@ -4,7 +4,7 @@ Thin wrapper around the base PPO trainer with Lagrangian constraint handling.
 See: https://arxiv.org/pdf/1707.06347.pdf
 """
 
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import jax
 import jax.numpy as jnp
@@ -13,15 +13,34 @@ from crax import base
 from crax import envs
 from training import rounds
 from training import types
-from training.evaluation import EpisodeRecorder, LearnerViewFunction
+from training.evaluation import CostTail, EpisodeRecorder, EvaluationPopulations, LearnerViewFunction
 from training.agents.ppo_lag import losses as ppo_lag_losses
+from training.agents.ppo_lag.constraint import LagrangeConstraint, ScalarConstraint
 from training.agents.ppo import networks as ppo_networks
 from training.agents.ppo import train as ppo_train
+
+# The run's seed gives the multipliers a key of their own: folded in under this number, it is none of the
+# keys the trainer splits off the same seed for the networks and the environments.
+MULTIPLIER_KEY_STREAM = 0x6D756C74  # "mult"
 
 Metrics = types.Metrics
 
 # Re-export TrainingState for backward compatibility
 TrainingState = ppo_train.TrainingState
+
+
+def learner_view_function(lagrange_constraint: LagrangeConstraint) -> LearnerViewFunction:
+    """The episode records' view of an evaluation episode (docs/archive/design/episode_review.md §2):
+    the critics' values and the λ in force at each recorded transition, by the constraint's
+    lookup. One definition for the trainer and for a replay from a checkpoint (training/replay.py)."""
+
+    def compute(params, normalizer_params, data, aux_state, ppo_network, discounting, reward_scaling, gae_lambda):
+        return ppo_lag_losses.compute_learner_view(
+            params=params, normalizer_params=normalizer_params, data=data,
+            lagrange_multiplier=lagrange_constraint.per_transition(aux_state, data.extras['state_extras']),
+            ppo_network=ppo_network, discounting=discounting, reward_scaling=reward_scaling, gae_lambda=gae_lambda)
+
+    return LearnerViewFunction(compute=compute)
 
 
 def train(
@@ -58,6 +77,7 @@ def train(
         safety_bound: float = 0.0,
         lagrangian_coef_rate: float = 0.01,
         initial_lambda_lagr: float = 0.0,
+        lagrange_constraint: LagrangeConstraint = ScalarConstraint(),
         # eval
         num_evals: int = 0,
         eval_env: Optional[envs.Env] = None,
@@ -77,7 +97,7 @@ def train(
         init_cost_value_from: str = 'value',
         # per-round host hook and named evaluation distributions (see ppo.train)
         round_hook: Optional[rounds.RoundHook] = None,
-        evaluation_wrap_env_fns: Optional[Mapping[str, Callable[[Any], Any]]] = None,
+        evaluation_populations: Optional[EvaluationPopulations] = None,
         # episode records of the evaluations (see ppo.train)
         episode_recorder: Optional[EpisodeRecorder] = None,
 ):
@@ -116,6 +136,12 @@ def train(
       safety_bound: the safety constraint bound for PPO-Lagrange (episodic)
       lagrangian_coef_rate: learning rate for Lagrange multiplier updates
       initial_lambda_lagr: initial value for the Lagrange multiplier
+      lagrange_constraint: how the constraint is held (`ppo_lag/constraint.py`): one λ for the
+        whole training distribution (default), or a function of the context
+        (`training.contexts.constraints`). It owns the
+        multipliers' layout in `aux_state`, their lookup per transition and
+        their update rule; `lagrangian_coef_rate` and `initial_lambda_lagr`
+        apply to either.
       num_evals: the number of evals to run during the entire training run.
       eval_env: an optional environment for eval only
       num_eval_envs: the number of envs to use for evaluation.
@@ -148,52 +174,59 @@ def train(
             return ppo_networks.make_ppo_networks(
                 obs_size, action_size, cost_value_hidden_layer_sizes=(256,) * 5, **kwargs)
 
-    # Define the Lagrange multiplier update function
-    def post_step_fn(training_state: TrainingState, metrics: Metrics) -> Tuple[TrainingState, Metrics]:
-        """Updates the Lagrange multiplier based on constraint violation."""
-        avg_cost = jnp.mean(metrics['mean_cost'][-1])
-        cost_violation = avg_cost - per_step_safety_bound
-        delta_lambda = cost_violation * lagrangian_coef_rate
-        updated_lambda_lagr = jax.nn.relu(training_state.aux_state + delta_lambda)
-        new_training_state = training_state.replace(aux_state=updated_lambda_lagr)
-        return new_training_state, {'lambda_lagr': updated_lambda_lagr, 'cost_violation': cost_violation}
+    # aux_state holds the constraint's multiplier state: a [1] array for a scalar λ, a network's
+    # parameters for λ(ω). Built here so an initial value the constraint cannot represent is
+    # refused before anything is reset or compiled.
+    initial_multipliers = lagrange_constraint.initial_multipliers(
+        initial_lambda_lagr, jax.random.fold_in(jax.random.PRNGKey(seed), MULTIPLIER_KEY_STREAM)
+    )
+
+    def post_step_fn(training_state: TrainingState, metrics: Metrics, data: types.Transition) -> Tuple[TrainingState, Metrics]:
+        """Updates the multipliers from the round's transitions, by the constraint's rule."""
+        del metrics
+        state_extras = data.extras['state_extras']
+        costs = state_extras['cost']
+        multipliers, multiplier_metrics = lagrange_constraint.update(
+            training_state.aux_state, costs, state_extras, per_step_safety_bound, lagrangian_coef_rate
+        )
+        new_training_state = training_state.replace(aux_state=multipliers)
+        return new_training_state, {**multiplier_metrics, 'cost_violation': jnp.mean(costs) - per_step_safety_bound}
 
     # Define the custom loss function for PPO-Lagrange
-    def lagrange_loss_fn(params, normalizer_params, data, rng, aux_state=None,
+    def lagrange_loss_fn(params, normalizer_params, data, rng, aux_state,
                          ppo_network=None, entropy_cost=1e-4, discounting=0.9,
                          reward_scaling=1.0, gae_lambda=0.95, clipping_epsilon=0.3,
                          normalize_advantage=True):
         """PPO-Lagrange loss function."""
-        lambda_lagr = aux_state if aux_state is not None else jnp.array([0.0])
         return ppo_lag_losses.compute_ppo_lagrange_loss(
             params=params, normalizer_params=normalizer_params, data=data, rng=rng,
-            ppo_network=ppo_network, lambda_lagr=lambda_lagr, safety_bound=per_step_safety_bound,
+            ppo_network=ppo_network, lambda_lagr=lagrange_constraint.per_transition(aux_state, data.extras['state_extras']),
+            safety_bound=per_step_safety_bound,
             entropy_cost=entropy_cost, discounting=discounting, reward_scaling=reward_scaling,
             gae_lambda=gae_lambda, clipping_epsilon=clipping_epsilon, normalize_advantage=normalize_advantage)
 
     # The round hook's view of the rollout: the same advantages the loss is about to
-    # use, under the λ in force. aux_state *is* λ for this agent.
+    # use, under the λ in force for each transition; the critics read the round in
+    # minibatch-sized pieces, so this pass is never larger than the loss's own.
     def compute_learning_signals(params, normalizer_params, data, aux_state,
                                  ppo_network, discounting, reward_scaling, gae_lambda, normalize_advantage):
         return ppo_lag_losses.compute_learning_signals(
-            params=params, normalizer_params=normalizer_params, data=data, lagrange_multiplier=aux_state,
+            params=params, normalizer_params=normalizer_params, data=data,
+            lagrange_multiplier=lagrange_constraint.per_transition(aux_state, data.extras['state_extras']),
             ppo_network=ppo_network, discounting=discounting, reward_scaling=reward_scaling,
-            gae_lambda=gae_lambda, normalize_advantage=normalize_advantage)
+            gae_lambda=gae_lambda, normalize_advantage=normalize_advantage, pieces=num_minibatches)
 
     learning_signals_fn = rounds.LearningSignalsFunction(
         produces=ppo_lag_losses.LEARNING_SIGNALS, compute=compute_learning_signals
     )
 
-    # The episode records' view of an evaluation episode (docs/acl/design/episode_review.md §2).
-    # The trainer passes aux_state as the fourth argument; for this agent that *is* λ.
-    learner_view_fn = LearnerViewFunction(compute=ppo_lag_losses.compute_learner_view)
+    learner_view_fn = learner_view_function(lagrange_constraint)
 
-    # Initialize aux_state with the initial Lagrange multiplier
     def init_aux_state_fn():
-        return jnp.array([initial_lambda_lagr], dtype=jnp.float32)
+        return initial_multipliers
 
-    # Extra fields to collect during rollout (including cost)
-    extra_fields = ('truncation', 'episode_metrics', 'episode_done', 'cost')
+    # Extra fields to collect during rollout: cost, plus whatever the constraint needs to look up λ per transition
+    extra_fields = ('truncation', 'episode_metrics', 'episode_done', 'cost') + lagrange_constraint.extra_fields
 
     # Handle pretrained_params taking precedence over restore_params
     effective_restore_params = pretrained_params if pretrained_params is not None else restore_params
@@ -247,7 +280,8 @@ def train(
         init_aux_state_fn=init_aux_state_fn,
         round_hook=round_hook,
         learning_signals_fn=learning_signals_fn,
-        evaluation_wrap_env_fns=evaluation_wrap_env_fns,
+        evaluation_populations=evaluation_populations,
         learner_view_fn=learner_view_fn,
         episode_recorder=episode_recorder,
+        cost_tail=CostTail(budget=safety_bound),
     )

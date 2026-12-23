@@ -1,5 +1,5 @@
 """The HTTP server behind the review page. It reads records and renders frames;
-it computes nothing about an episode (``docs/acl/design/episode_review.md`` §1).
+it computes nothing about an episode (``docs/archive/design/episode_review.md`` §1).
 
 Routes:
 
@@ -7,7 +7,7 @@ Routes:
     GET /static/<file>                     its script and style
     GET /api/library                       the group, every episode's summary, each environment's control dt and cameras
     GET /api/episode/<id>                  one episode's per-step traces and facts
-    GET /frame/<id>/<step>?camera=<name>   one JPEG frame
+    GET /frame/<id>/<step>?camera=<name>   one frame: the scene from a model camera (JPEG)
 """
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ class ReviewServer(http.server.ThreadingHTTPServer):
         self.frame = functools.lru_cache(maxsize=FRAME_CACHE_SIZE)(self._render)
 
     def _render(self, index: int, step: int, camera: str) -> bytes:
+        """The scene at ``step`` from the model's ``camera``, as JPEG."""
         record: EpisodeRecord = self.record(index)
         return self.renderers.for_environment(record.env_name).frame(record, step, camera)
 

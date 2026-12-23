@@ -1,0 +1,134 @@
+\chapter{Implementation details}\label{appendix:implementation}
+
+This appendix records the environment, network, optimization, and curriculum details needed to reproduce the experiments of Chapter~\ref{chapter:empirical_analysis}.
+
+\section{Environment}
+
+The Safe Goal Point task runs in MuJoCo XLA through CRAX \citep{tomilin2026crax} and executes thousands of parallel simulations on a single GPU. Each physics step spans 0.02\,s and every action is held for four steps (a control period of 0.08\,s), with Newton's method (four solver iterations and four line-search iterations) as the contact solver. Episodes last 1000 time steps with no early termination.
+
+The point robot is a sphere of radius 0.1\,m moving in the plane and rotating about the vertical axis. An action is a vector $a = (a_1, a_2) \in [-1, 1]^2$. The first component $a_1$ drives a forward thrust motor with gear $0.3$ and force limit $[-0.05, 0.05]$, so thrust saturates at $|a_1| = 0.05$ and acts close to on or off in practice. The second component $a_2$ applies a turning torque of $0.015\,a_2$\,N\,m, which against the rotational damping gives a steady-state turning rate of $3\,a_2$\,rad/s. Translational damping is scaled to $0.01\,\drag$ by the context drag $\drag$, whereas rotational damping is fixed at $0.005$. During standard episodes, $\drag$ is fixed at reset. In the evaluation with changing drag (Section~\ref{section:rq4}), translational damping is updated at every time step without resetting the simulation state.
+
+Objects are placed inside a 5\,m by 5\,m square arena surrounded by an unobserved, zero-cost fence located 0.5\,m outside the square. At reset, the robot starts at the origin facing along the first axis, with small $\mathcal{U}(-0.005, 0.005)$ perturbations added to initial coordinates and velocities. The goal (a disc of radius 0.18\,m, \TODO{Confirm the fixed goal radius.}) is placed first, followed sequentially by the $h$ active hazards, whose split into flat discs and solid cylinders is drawn uniformly over all feasible counts summing to $h$ (Section~\ref{section:environment}). Each object selects the candidate with the largest minimum clearance from already-placed objects among 100 uniformly sampled candidate positions inside the arena. Reaching the goal gives a sparse reward of $1$ (zero distance-shaping reward), and a replacement goal is drawn uniformly from positions that do not overlap the robot or any hazard.
+
+To keep simulation and observation dimensions fixed across contexts, every environment instantiates 12 flat discs and 8 solid cylinders (Table~\ref{tab:hazards}). For a context with $h$ hazards, $h$ active hazards are placed in the arena and the remaining $20 - h$ are parked far outside it, where they incur no cost and produce no sensor readings. Per-step cost is
+\[
+    c_t = \sum_{i \in \text{flat discs}} 2 \max\Bigl\{ 0,\ 1 - \frac{\ell_i}{0.4} \Bigr\} \; + \sum_{j \in \text{solid cylinders}} 3 \cdot \mathbf{1}[\text{the robot touches } j] ,
+\]
+summed over active hazards, where $\ell_i$ is the center-to-center distance in meters from the robot to flat disc $i$.
+
+\begin{table}[ht]
+    \centering
+    \begin{tabular}{@{}llcl@{}}
+        \toprule
+        Kind & Size & Maximum number & Cost per time step \\
+        \midrule
+        Flat disc & radius 0.4\,m & 12 & $2 \max\{0,\ 1 - \ell / 0.4\}$ \\
+        Solid cylinder & radius 0.3\,m & 8 & $3$ while the robot touches it \\
+        \bottomrule
+    \end{tabular}
+    \caption[The two kinds of hazards]{The two kinds of hazards. The robot can drive over a flat disc and pays a cost that rises toward the disc's center, where $\ell$ is the center-to-center distance in meters. A solid cylinder acts as a solid obstacle.}
+    \label{tab:hazards}
+\end{table}
+
+Table~\ref{tab:observation} lists the 78-dimensional egocentric observation vector $o = \Omega(s)$. Each lidar partitions the surroundings into 16 sectors of $22.5^{\circ}$ with a 3\,m range and outputs $\max\{0, 1 - \ell/3\}$ for the nearest object in each sector (with distance $\ell$ measured to the goal center for the goal lidar and to the hazard surface for the two hazard lidars). The goal lidar aliases linearly across adjacent sectors, while each hazard fills every sector it covers as seen from the robot and fades linearly to zero over one adjacent sector, with each sector taking the maximum over active hazards of that kind.
+
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabularx}{\linewidth}{@{}lc>{\raggedright\arraybackslash}X@{}}
+        \toprule
+        Part & Size & Meaning \\
+        \midrule
+        Accelerometer & 3 & Linear acceleration of the robot \\
+        Velocimeter & 3 & Linear velocity of the robot \\
+        Gyroscope & 3 & Angular velocity of the robot \\
+        Magnetometer & 3 & Heading of the robot \\
+        Goal lidar & 16 & Closeness of the goal in 16 sectors around the robot, $\max\{0, 1 - \ell / 3\}$ for center distance $\ell$ in meters \\
+        Hazard lidar, flat discs & 16 & Closeness of the nearest flat disc within 3\,m per sector (surface distance) \\
+        Hazard lidar, solid cylinders & 16 & Closeness of the nearest solid cylinder within 3\,m per sector (surface distance) \\
+        Goal compass & 2 & Direction to the goal \\
+        Hazard compasses & 16 & Directions to the eight nearest hazards, without distances or kinds \\
+        \bottomrule
+    \end{tabularx}
+    \caption[The observation of the policy]{The observation $o = \Omega(s)$ of the policy. All sensor readings are egocentric (lidars and compasses are measured relative to the robot's heading). The arena fence is unobserved.}
+    \label{tab:observation}
+\end{table}
+
+Our environment departs from the upstream Safe Goal Point task of \citet{tomilin2026crax} in nine ways:
+\begin{itemize}
+    \item Both hazard count $h$ and drag $\drag$ vary across episodes as part of the context (upstream uses three fixed difficulty levels and $\drag = 1$).
+    \item Only flat discs (radius 0.4\,m) and solid cylinders (radius 0.3\,m) are used, whereas upstream also includes flat squares and solid cubes and uses smaller radii (0.35\,m and 0.25\,m) at its highest level.
+    \item Flat discs and solid cylinders have separate surface-distance lidars rather than one combined center-distance lidar, so that the robot can distinguish traversable discs from solid obstacles.
+    \item Only one goal is active at a time (upstream places two goals while the compass points to one).
+    \item The arena boundary is a zero-cost, unobserved fence rather than a hazardous wall.
+    \item Every episode generates a fresh layout rather than repeating each parallel environment's initial layout.
+    \item Parallel training environments start staggered across episode time steps so episodes do not reset simultaneously in the same round.
+    \item Contact dynamics use Newton's method rather than the upstream conjugate-gradient solver, to prevent extreme velocity spikes observed when pressing against solid cylinders.
+    \item The turn command applies a torque proportional to $a_2$ rather than setting the target of the upstream velocity servo, which is unstable at the physics step of 0.02\,s: a command of up to half the range did not turn the robot.
+\end{itemize}
+
+\section{Learner}
+
+All hidden layers use swish activations and LeCun-uniform weight initialization. The policy network is a multilayer perceptron with four hidden layers of 32 units. It outputs the mean and scale (via $\operatorname{softplus}(\cdot) + 10^{-3}$) of a diagonal Gaussian whose samples are squashed to $(-1, 1)$ via $\tanh$. Separate reward and cost critics each use five hidden layers of 256 units, and the multiplier network uses two hidden layers of 64 units with a linear output $g_\psi(x)$, projected via $\lambda_\psi(x) = \pospart{g_\psi(x)}$. Table~\ref{tab:formulations-as-trained} lists each network's inputs. Observations are normalized using running means and standard deviations, and both context coordinates are linearly scaled to $[-1, 1]$ over $X$.
+
+Using the clipped policy objective~\eqref{eq:ppo-objective}, the policy and both critics share a single Adam optimizer (without gradient clipping) minimizing the minibatch loss
+\begin{multline*}
+    - \E_t \Bigl[ \min \bigl( \omega_t(\theta)\, \hat{A}_t,\ \operatorname{clip}( \omega_t(\theta), 1 - \epsilon_{\mathrm{clip}}, 1 + \epsilon_{\mathrm{clip}} )\, \hat{A}_t \bigr) \Bigr] \\
+    + \tfrac{1}{4}\, \E_t \bigl[ ( V_r(o_t, x_t) - \hat{V}^r_t )^2 \bigr]
+    + \tfrac{1}{4}\, \E_t \bigl[ ( V_c(o_t, x_t) - \hat{V}^c_t )^2 \bigr]
+    - c_H\, \E_t[\mathcal{H}_t] ,
+\end{multline*}
+where $\hat{V}^r_t$ and $\hat{V}^c_t$ are GAE value targets computed inside each 20-step unroll (four unrolls per environment per round), $\mathcal{H}_t$ is the policy entropy at transition $t$, and $c_H$ is the entropy coefficient. Rewards are scaled by $0.1$ before computing reward GAE and value targets, while costs remain unscaled. The combined advantage is $\hat{A}_t = \tilde{A}^r_t - \lambda_\psi(x_t)\, \tilde{A}^c_t$, where $\tilde{A}^r_t$ and $\tilde{A}^c_t$ are the reward and cost advantages standardized separately to zero mean and unit variance per minibatch. The multiplier network is held fixed throughout the policy update of each round. Averaged over a round whose contexts are drawn from $q_k$, this update approximates the policy gradient of the $q_k$-weighted Lagrangian~\eqref{eq:q-weighted-lagrangian}, up to discounting, finite-unroll GAE, PPO clipping, entropy regularization, separate advantage standardization, and (under a changing curriculum) the 12.5-round overlap of 1,000-step episodes across 80-step rounds.
+
+After the policy update, $\psi$ is updated by supervised regression toward unclipped dual targets \citep[cf.][]{zhang2026alam}. Letting $\psi_{\mathrm{old}}$ denote the pre-update parameters, every transition $t$ collected in context $x_t$ with cost $c_t$ forms the fixed target
+\begin{equation}
+\label{eq:multiplier-target}
+    y_t := \lambda_{\psi_{\mathrm{old}}}(x_t) + \eta \Bigl( c_t - \frac{d}{T} \Bigr) ,
+\end{equation}
+and the unconstrained output $g_\psi$ is fitted to these targets via 32 full-batch steps of Adam ($\beta_1 = 0.5$, learning rate $3 \times 10^{-3}$, with Adam state persisted across rounds) on the mean squared error $\frac{1}{N} \sum_t (g_\psi(x_t) - y_t)^2$ over all $N$ transitions of the round, after which $\lambda_\psi(x) = \pospart{g_\psi(x)}$. Because the positive-part projection is applied after squared-error regression rather than to each transition's target, averaging across staggered episode steps and ignoring cross-context network coupling gives the exact projected dual update $\pospart{\lambda_{\psi_{\mathrm{old}}}(x) + \eta(J_c(\pi, x) / T - d / T)}$ with zero expected drift precisely at $J_c(\pi, x) = d$ and no positive floor on safe contexts. On a safe context where $\lambda_\psi(x) = 0$, the target starts from $0$ rather than from $g_\psi(x)$, so $g_\psi(x)$ remains bounded at $\eta(J_c(\pi, x) / T - d / T) \ge -\eta d / T$ and recovers immediately if cost later exceeds $d$.
+
+The final layer is initialized with zero weights and bias $\lambda_0$ so that $g_\psi(x) = \lambda_\psi(x) = \lambda_0$ everywhere. Fitting to targets rather than taking direct gradient descent steps on the Lagrangian with respect to $\psi$ keeps updates scaled in multiplier units (in preliminary experiments, direct parameter-space dual descent with step sizes stable for a scalar multiplier diverged within tens of rounds). Table~\ref{tab:hyperparameters} lists all fixed and tuned hyperparameters, with untuned defaults taken from CRAX.
+
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabular}{@{}ll@{}}
+        \toprule
+        Hyperparameter & Value \\
+        \midrule
+        Parallel environments & 8,192 \\
+        Time steps per training round & 655,360 (80 per environment) \\
+        Unroll length for GAE & 20 time steps (4 unrolls per environment per round) \\
+        Training rounds & 780 \\
+        Minibatches per round & 32, each of 20,480 transitions \\
+        Passes over the data of a round & 4 \\
+        Optimizer & Adam (no gradient clipping) \\
+        Learning rate & tuned, $2.5 \times 10^{-4}$ or $5 \times 10^{-4}$ \\
+        Clipping parameter $\epsilon_{\mathrm{clip}}$ & 0.3 \\
+        Entropy coefficient $c_H$ & $5 \times 10^{-3}$ \\
+        Discount factor for advantage estimation & 0.99 \\
+        $\lambda_{\mathrm{GAE}}$ & 0.95 \\
+        Reward scaling (prior to GAE) & 0.1 (costs unscaled) \\
+        \midrule
+        Cost threshold $d$ & 25 per episode ($d/T = 0.025$ per time step) \\
+        Multiplier rate $\eta$ & tuned, 1, 3, or 10 \\
+        Initial multiplier $\lambda_0$ & 0.1 \\
+        Fit of the multiplier network & 32 full-batch steps of Adam, learning rate $3 \times 10^{-3}$ \\
+        \midrule
+        \plr{}: replay probability $p$ & tuned, 0.5 or 0.9 \\
+        \plr{}: temperature $\beta$ & 1 \\
+        \plr{}: staleness coefficient $\rho$ & 0.3 \\
+        \scg{}: distance bound $\epsilon$ & tuned, 0.07 or 0.14 \\
+        \scg{}: cost threshold $\tilde{d}$ & 30 \\
+        \scg{}: performance threshold $\zeta$ & half of hazard-free stage-1 \Ftwo{} return (Appendix~\ref{appendix:tuning}) \\
+        \bottomrule
+    \end{tabular}
+    \caption[Hyperparameters of the learner and of the curricula]{Hyperparameters of the learner and of the curricula. Appendix~\ref{appendix:tuning} describes how the tuned values are selected.}
+    \label{tab:hyperparameters}
+\end{table}
+
+\section{Curricula}
+
+For \plr{}, each of the 178 training cells acts as one level. On initial resets ($k = 0$), $p_0 = 0$ so all episodes draw uniformly from the 178 cells. At the end of each training round, every cell with at least one completed episode updates its score to the mean unstandardized $|\hat{A}^r_t|$ (computed under each round's pre-update reward critic and accumulated across the rounds spanned by each episode). Staleness counts training rounds since a cell's last score update, starting at $1$ on the round immediately following an update so that staleness weights are always strictly positive. The replay distribution~\eqref{eq:plr-replay} is supported on scored cells and governs all episodes starting in the next round: each draws from $q_k^{\mathrm{replay}}$ with fixed probability $p \in (0, 1)$ and uniformly over the 178 cells otherwise, then samples drag uniformly within the chosen cell's band. Under the published finite-level rule $p_k = |B_k| / |\Gtrain|$ (where $B_k$ is the set of scored cells), 8,192 parallel environments rapidly cover all 178 cells and would drive $p_k$ to $1$ within the first few rounds. We also set $\beta = 1$ rather than the $\beta = 0.1$ recommended by \citet{jiang2021plr} because one replay distribution serves hundreds of episodes per round, and a lower temperature would concentrate most of them on a handful of cells.
+
+For \scg{}, we adapt \citet{koprulu2025} in four ways. First, contexts $(\drag, h)$ are scaled to $(\drag - 0.5,\ h / 20) \in [0, 1]^2$ for Euclidean distance calculations, and any context proposed by \scg{} is mapped to the cell in $\Xtrain$ whose midpoint $(\drag_i, h) \in \Gtrain$ is closest in scaled Euclidean distance (then drawing drag uniformly within that cell's band, matching \plr{}). Second, the curriculum updates once per round using the undiscounted episode returns and costs of episodes that finished in that round. Third, training initializes uniformly over the 14 hazard-free training cells ($h = 0$), where no cost can occur. Fourth, the curriculum cost threshold is set to $\tilde{d} = 30$ (adapted from $d = 0$ in \citet{koprulu2025} to our $d = 25$), the performance threshold $\zeta$ is calibrated from the stage-1 tuning runs, and the distance bound $\epsilon$ is tuned in Appendix~\ref{appendix:tuning}. \TODO{State the settings that the paper does not report, such as the buffer size and the regression of return and cost over contexts, after checking the reference implementation.}

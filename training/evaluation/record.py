@@ -1,5 +1,5 @@
 """One recorded evaluation episode: what happened, what the policy saw and did,
-and what the learner believed at every step (``docs/acl/design/episode_review.md`` §2).
+and what the learner believed at every step (``docs/archive/design/episode_review.md`` §2).
 
 An :class:`EpisodeRecord` is written once by :class:`~training.evaluation.recorder.EpisodeRecorder`
 and read by the viewer (``training/review``). It is one ``.npz`` file: the
@@ -23,7 +23,9 @@ import numpy as np
 SUFFIX = ".episode.npz"
 # The subdirectory of a run's W&B files its records are written to and read from.
 RECORDS_DIRECTORY = "episodes"
-_METADATA_KEY = "metadata"
+METADATA_KEY = "metadata"
+# The npz entries a record of a run from pixels holds (written at the tag experiments-2026-10 only).
+_CAMERA_FRAMES_PREFIX = "image_"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -34,7 +36,7 @@ class EpisodeRecord:
     env_name: str
     run_name: str
     arm: str  # the arm label the dashboard groups by
-    evaluation_name: str  # the target the episode was scored on: deployment, uniform, …
+    evaluation_name: str  # the contexts the policy was tested on: training, combination, …
     environment_steps: int  # the training progress at which the frozen policy was evaluated
     episode_index: int  # position among the K recorded episodes of that evaluation
     context: np.ndarray  # [D]  the context ω the episode ran in
@@ -44,7 +46,7 @@ class EpisodeRecord:
     mocap_pos: np.ndarray  # [T, nmocap, 3]
     mocap_quat: np.ndarray  # [T, nmocap, 4]
     # What the policy saw and did, and what happened
-    observation: np.ndarray  # [T, obs]
+    observation: np.ndarray  # [T, obs]  the sensors the agent saw (a context run observes {sensors, context})
     action: np.ndarray  # [T, A]
     reward: np.ndarray  # [T]  raw environment reward
     cost: np.ndarray  # [T]
@@ -105,14 +107,20 @@ class EpisodeRecord:
             "episode_index": self.episode_index,
         }
         arrays = {name: getattr(self, name) for name in _PER_STEP_FIELDS + ("context",)}
-        np.savez_compressed(path, **arrays, **{_METADATA_KEY: np.asarray(json.dumps(metadata))})
+        np.savez_compressed(path, **arrays, **{METADATA_KEY: np.asarray(json.dumps(metadata))})
         return path
 
     @classmethod
     def load(cls, path: pathlib.Path) -> "EpisodeRecord":
         with np.load(path) as contents:
-            metadata = json.loads(str(contents[_METADATA_KEY]))
+            metadata = json.loads(str(contents[METADATA_KEY]))
             arrays = {name: contents[name] for name in _PER_STEP_FIELDS + ("context",)}
+            camera_frames = sorted(name for name in contents.files if name.startswith(_CAMERA_FRAMES_PREFIX))
+            if camera_frames:
+                raise ValueError(
+                    f"{path} is the record of a run from pixels (it holds {camera_frames}); the code that reads the "
+                    f"camera frames was removed after the tag experiments-2026-10: review it from a checkout of that tag"
+                )
         return cls(
             env_name=str(metadata["env_name"]),
             run_name=str(metadata["run_name"]),

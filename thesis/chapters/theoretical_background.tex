@@ -1,0 +1,280 @@
+\chapter{Theoretical background}\label{chapter:theoretical_background}
+
+This chapter introduces the mathematical and algorithmic foundations used in Chapters~\ref{chapter:problem_formulation} and~\ref{chapter:empirical_analysis}. We first define single-task and multi-task constrained Markov decision processes (Section~\ref{section:cmdp}). We then review Lagrangian optimization, covering occupancy-measure duality for finite CMDPs and PPO-Lagrangian as a practical solver (Section~\ref{section:lagrangian-duality}). Finally, we formalize automatic curriculum learning and the two curricula evaluated in our experiments: Prioritized Level Replay and Safe Curriculum Generation (Section~\ref{section:curriculum-learning}).
+
+\section{Constrained reinforcement learning}\label{section:cmdp}
+
+In unconstrained reinforcement learning, safety requirements must be folded into the reward function through hand-tuned penalty weights, which often makes it difficult to balance performance and safety reliably. Constrained reinforcement learning (CRL) instead separates task utility from safety by introducing an explicit cost signal and requiring the agent's expected cost to not exceed a cost threshold \citep{altman1999}.
+
+\subsection{Single-task CMDPs}
+
+A single constrained control task is formalized as a constrained Markov decision process.
+
+\begin{definition}[CMDP]\label{def:cmdp}
+A \textbf{constrained Markov decision process} (CMDP) is a tuple
+\[
+    \mathcal{M} = (S, A, P, R, C, P^0, d, \gamma)
+\]
+with nonempty state space $S$, nonempty action space $A$, transition kernel $P : S \times A \to \Delta(S)$ (writing $P(\cdot \mid s, a)$ for the next-state distribution and $P(s' \mid s, a)$ for transition probabilities when $S$ is finite), bounded reward function $R : S \times A \to \R$, bounded nonnegative cost function $C : S \times A \to \R_{\ge 0}$, initial state distribution $P^0 \in \Delta(S)$, cost threshold $d \in \R_{\ge 0}$, and discount factor $\gamma \in (0, 1]$, where $\Delta(Y)$ denotes the set of probability distributions over $Y$. When $S$ or $A$ is infinite, we equip them with standard Borel $\sigma$-algebras and assume $P$, $R$, and $C$ are measurable. A CMDP is \textbf{finite} if both $S$ and $A$ are finite.
+\end{definition}
+
+An agent interacts with $\mathcal{M}$ through a stationary policy that selects an action distribution from the current state alone. For discounted CMDPs, stationary policies suffice without loss of optimality \citep{altman1999}.
+
+\begin{definition}[Policy]\label{def:policy}
+A \textbf{policy} is a map $\pi : S \to \Delta(A)$. We write $\pi(a \mid s)$ for the probability (or probability density when $A$ is continuous) of selecting action $a$ in state $s$, and $\Pi$ for the set of all policies.
+\end{definition}
+
+Starting from an initial state $s_0 \sim P^0$, a policy $\pi$ generates a trajectory $\tau = (s_0, a_0, s_1, a_1, \dots)$ by drawing $a_t \sim \pi(\cdot \mid s_t)$ and $s_{t+1} \sim P(\cdot \mid s_t, a_t)$. At each time step $t$, the agent receives reward $r_t := R(s_t, a_t)$ and cost $c_t := C(s_t, a_t)$. Writing $\Prob^{\pi}$ and $\E^{\pi}$ for probability and expectation over trajectories, we evaluate a policy by its expected cumulative reward and cost.
+
+\begin{definition}[Return and cost]\label{def:return-and-cost}
+For a horizon $T \in \mathbb{N}_{>0} \cup \{\infty\}$, the \textbf{return} and \textbf{cost} of a policy $\pi$ are
+\[
+    J_r(\pi) := \E^{\pi} \left[ \sum_{t=0}^{T-1} \gamma^t r_t \right]
+    \qquad \text{and} \qquad
+    J_c(\pi) := \E^{\pi} \left[ \sum_{t=0}^{T-1} \gamma^t c_t \right] ,
+\]
+where $\sum_{t=0}^{\infty - 1}$ denotes $\sum_{t=0}^{\infty}$. Under the \textbf{discounted criterion}, $T = \infty$ and $\gamma \in (0, 1)$ (so both series converge because $R$ and $C$ are bounded). Under the \textbf{finite-horizon criterion}, $T < \infty$ and $\gamma = 1$. The theoretical analysis in this chapter and Chapter~\ref{chapter:problem_formulation} uses the discounted criterion, while Chapter~\ref{chapter:empirical_analysis} constrains and evaluates policies under the finite-horizon criterion with $T = 1000$.
+\end{definition}
+
+A policy is \textbf{feasible} if $J_c(\pi) \le d$. The constrained control problem of $\mathcal{M}$ is
+\begin{equation}
+\label{eq:cmdp-problem}
+    \sup_{\pi \in \Pi} J_r(\pi) \quad \text{subject to} \quad J_c(\pi) \le d ,
+\end{equation}
+with optimal value $V^*$ (and $V^* := -\infty$ if no feasible policy exists). In a finite discounted CMDP with a nonempty feasible set, the supremum is attained as a maximum by compactness of the occupancy-measure set below.
+
+\subsection{Families of CMDPs}\label{section:families}
+
+Real deployment tasks rarely correspond to a single fixed CMDP. Physical properties such as floor drag may be uncertain across the reality gap, and deployment workspaces may differ in layout or obstacle count. We model both sources of variation by indexing a collection of CMDPs with a \textbf{context} $x$ drawn from a nonempty \textbf{context space} $X \subseteq \R^{d_X}$.
+
+\begin{definition}[Family of CMDPs]\label{def:family-cmdps}
+Let $\mathrm{CMDP}(S, A, d, \gamma)$ denote the set of all CMDPs sharing state space $S$, action space $A$, cost threshold $d$, and discount factor $\gamma$. A map
+\[
+    \mathcal{M} : X \to \mathrm{CMDP}(S, A, d, \gamma),
+    \qquad
+    \mathcal{M}(x) = (S, A, P_x, R_x, C_x, P^0_x, d, \gamma),
+\]
+assigns one CMDP to each context $x \in X$. The collection $\{ \mathcal{M}(x) : x \in X \}$ is a \textbf{family of CMDPs} (also called a contextual CMDP \citep{koprulu2025}, extending the contextual MDP framework of \citet{hallak2015}).
+\end{definition}
+
+All members of a family share $S$, $A$, $d$, and $\gamma$, while the transition dynamics $P_x$, rewards $R_x$, costs $C_x$, and initial state distribution $P^0_x$ may vary with $x$. In our empirical study (Chapter~\ref{chapter:empirical_analysis}), drag parameterizes the transition dynamics $P_x$ while hazard count parameterizes the initial state distribution $P^0_x$.
+
+Because every member of the family shares $S$ and $A$, any policy $\pi \in \Pi$ applies to every $\mathcal{M}(x)$. Chapter~\ref{chapter:problem_formulation} extends the following notation to context-conditioned policies $\pi : S \times X \to \Delta(A)$ via $\pi_x := \pi(\cdot \mid \cdot, x)$.
+
+\begin{definition}[Return and cost in a context]\label{def:context-return-and-cost}
+For a policy $\pi \in \Pi$ and a context $x \in X$, we write $J_r(\pi, x)$ and $J_c(\pi, x)$ for the return and cost of $\pi$ in $\mathcal{M}(x)$. Given a distribution $q \in \Delta(X)$, the expected return and expected cost under $q$ are
+\[
+    J_r^{q}(\pi) := \E_{x \sim q} \bigl[ J_r(\pi, x) \bigr]
+    \qquad \text{and} \qquad
+    J_c^{q}(\pi) := \E_{x \sim q} \bigl[ J_c(\pi, x) \bigr] ,
+\]
+assuming $J_r(\pi, \cdot)$ and $J_c(\pi, \cdot)$ are integrable under $q$ when $X$ is infinite.
+\end{definition}
+
+Throughout this thesis, we distinguish two distributions over $X$. The \textbf{target distribution} $\mu \in \Delta(X)$ specifies the context distribution on which the trained policy should perform well. The \textbf{training distribution} $q_k \in \Delta(X)$ specifies how contexts are sampled in training round $k$ (one iteration of rollout collection and policy update), and may deviate from $\mu$ under a curriculum.
+
+\section{Lagrangian optimization}\label{section:lagrangian-duality}
+
+Lagrangian methods convert a constrained problem into a minimax game over policies and nonnegative multipliers. We first review occupancy measures and strong duality for a single finite CMDP under the discounted criterion, and then describe PPO-Lagrangian as our practical continuous-control algorithm.
+
+\subsection{Occupancy measures and strong duality}
+
+To analyze the geometry of a finite discounted CMDP, we represent each policy $\pi \in \Pi$ by its \textbf{occupancy measure}, which records the normalized discounted frequency with which $\pi$ visits each state-action pair:
+\begin{equation}
+\label{eq:occupancy-measure}
+    \nu^{\pi}(s, a) := (1 - \gamma) \sum_{t=0}^{\infty} \gamma^t\, \Prob^{\pi}(s_t = s, a_t = a) .
+\end{equation}
+The factor $1 - \gamma$ normalizes $\nu^{\pi}$ into a probability distribution over $S \times A$. Exchanging the order of summation in Definition~\ref{def:return-and-cost} (justified because $S$ and $A$ are finite and $\gamma < 1$) turns both return and cost from nonlinear functions of $\pi$ into linear functions of $\nu^{\pi}$:
+\begin{equation}
+\label{eq:return-linear-in-occupancy}
+    J_r(\pi)
+    = \frac{1}{1-\gamma} \sum_{s \in S} \sum_{a \in A} R(s, a)\, \nu^{\pi}(s, a)
+    \qquad \text{and} \qquad
+    J_c(\pi)
+    = \frac{1}{1-\gamma} \sum_{s \in S} \sum_{a \in A} C(s, a)\, \nu^{\pi}(s, a) .
+\end{equation}
+
+Every occupancy measure obeys flow conservation: the total occupancy leaving a state $s'$ equals the scaled initial state probability $(1 - \gamma)\,P^0(s')$ plus the discounted occupancy flowing into $s'$ from all transitions. Formally, a nonnegative function $\nu : S \times A \to \R_{\ge 0}$ satisfies the \textbf{balance equations} of $\mathcal{M}$ if
+\begin{equation}
+\label{eq:balance-equations}
+    \sum_{a' \in A} \nu(s', a')
+    = (1 - \gamma)\, P^0(s') + \gamma \sum_{s \in S} \sum_{a \in A} P(s' \mid s, a)\, \nu(s, a)
+    \qquad \text{for all } s' \in S .
+\end{equation}
+In a single finite CMDP, these linear equations characterize all achievable occupancy measures \citep[Theorem~3.2]{altman1999} (proved in our notation in Appendix~\ref{proof:lemma:occupancy-measures}).
+
+\begin{lemma}[Occupancy measures and balance equations]\label{lemma:occupancy-measures}
+Let $\mathcal{M}$ be a finite CMDP under the discounted criterion.
+\begin{enumerate}
+    \item For every policy $\pi \in \Pi$, its occupancy measure $\nu^{\pi}$ satisfies the balance equations~\eqref{eq:balance-equations}.
+    \item Conversely, if $\nu : S \times A \to \R_{\ge 0}$ satisfies~\eqref{eq:balance-equations} and $\pi \in \Pi$ satisfies
+    \[
+        \pi(a \mid s) = \frac{\nu(s, a)}{\sum_{b \in A} \nu(s, b)}
+        \qquad \text{for every } a \in A \text{ and every state } s \text{ with } \sum_{b \in A} \nu(s, b) > 0 ,
+    \]
+    then $\nu^{\pi} = \nu$.
+\end{enumerate}
+Hence $\mathcal{V} := \{ \nu^{\pi} : \pi \in \Pi \}$ equals the set of nonnegative solutions to~\eqref{eq:balance-equations}, and $\mathcal{V}$ is nonempty, convex, and compact.
+\end{lemma}
+
+Together with Equation~\eqref{eq:return-linear-in-occupancy}, Lemma~\ref{lemma:occupancy-measures} casts the single-CMDP problem~\eqref{eq:cmdp-problem} as a linear program over the nonempty, convex, compact set $\mathcal{V}$. Its \textbf{Lagrangian} is
+\[
+    L(\pi, \lambda) := J_r(\pi) - \lambda \bigl( J_c(\pi) - d \bigr)
+\]
+with \textbf{multiplier} $\lambda \in \R_{\ge 0}$, and its \textbf{dual optimal value} is $D^* := \inf_{\lambda \ge 0} \max_{\pi \in \Pi} L(\pi, \lambda)$, where the inner maximum is attained because $L(\cdot, \lambda)$ is linear in $\nu^{\pi}$ and $\mathcal{V}$ is compact.
+
+For any feasible policy $\pi'$ and any $\lambda \ge 0$, the penalty term $\lambda(J_c(\pi') - d)$ is nonpositive, so $\max_{\pi \in \Pi} L(\pi, \lambda) \ge L(\pi', \lambda) \ge J_r(\pi')$. Taking the supremum over feasible $\pi'$ gives $\max_{\pi \in \Pi} L(\pi, \lambda) \ge V^*$ for all $\lambda \ge 0$ (which holds trivially if $V^* = -\infty$), and taking the infimum over $\lambda \ge 0$ establishes \textbf{weak duality}, $D^* \ge V^*$. Whenever the problem is feasible, $D^* - V^*$ is the \textbf{duality gap}, and the problem has \textbf{zero duality gap} (strong duality) if $D^* = V^*$.
+
+Primal-dual methods search for a saddle point of $L$. We state the definition and optimality property in general form so that Chapter~\ref{chapter:problem_formulation} can apply them directly to multi-constraint formulations.
+
+\begin{definition}[Saddle point]\label{def:saddle-point}
+Let $\Pi'$ be a set of policies, let $M \in \mathbb{N}_{>0}$, and let $L : \Pi' \times \R^M_{\ge 0} \to \R$. A pair $(\pi^*, \lambda^*) \in \Pi' \times \R^M_{\ge 0}$ is a \textbf{saddle point} of $L$ over $\Pi'$ if
+\[
+    L(\pi, \lambda^*) \le L(\pi^*, \lambda^*) \le L(\pi^*, \lambda)
+    \qquad \text{for all } \pi \in \Pi' \text{ and all } \lambda \in \R^M_{\ge 0} .
+\]
+\end{definition}
+
+At a saddle point, neither the policy nor the multipliers can unilaterally improve their side of the objective. Whenever a saddle point exists, it solves the constrained problem and certifies zero duality gap.
+
+\begin{lemma}[Saddle points solve the constrained problem]\label{lemma:saddle-point-optimal}
+Let $\Pi'$ be a set of policies, let $M \in \mathbb{N}_{>0}$, let $d \in \R$, and let $J_r$ and $J_{c,1}, \dots, J_{c,M}$ be real-valued functions on $\Pi'$. Consider maximizing $J_r(\pi)$ over $\pi \in \Pi'$ subject to $J_{c,i}(\pi) \le d$ for $i = 1, \dots, M$, with primal optimal value $V^*$. For positive weights $\alpha_1, \dots, \alpha_M > 0$, define
+\[
+    L(\pi, \lambda) := J_r(\pi) - \sum_{i=1}^{M} \alpha_i\, \lambda_i \bigl( J_{c,i}(\pi) - d \bigr)
+\]
+and dual optimal value $D^* := \inf_{\lambda \in \R^M_{\ge 0}} \sup_{\pi \in \Pi'} L(\pi, \lambda)$. If $(\pi^*, \lambda^*)$ is a saddle point of $L$ over $\Pi'$, then $\pi^*$ is optimal for the constrained problem and $D^* = V^*$.
+\end{lemma}
+
+\begin{proof}
+We show that $\pi^*$ is feasible with $L(\pi^*, \lambda^*) = J_r(\pi^*)$, then establish $D^* \le J_r(\pi^*) \le V^*$ and weak duality $V^* \le D^*$.
+
+\emph{Step 1: feasibility.} Suppose for contradiction that $J_{c,j}(\pi^*) > d$ for some $j \in \{1, \dots, M\}$. Setting $\lambda_j = t > 0$ and $\lambda_i = 0$ for all $i \neq j$ gives a vector $\lambda \in \R^M_{\ge 0}$ with
+\[
+    L(\pi^*, \lambda) = J_r(\pi^*) - t\, \alpha_j \bigl( J_{c,j}(\pi^*) - d \bigr) \to -\infty
+    \qquad \text{as } t \to \infty ,
+\]
+because $\alpha_j (J_{c,j}(\pi^*) - d) > 0$. This contradicts $L(\pi^*, \lambda^*) \le L(\pi^*, \lambda)$ for all $\lambda \in \R^M_{\ge 0}$. Hence $J_{c,i}(\pi^*) \le d$ for all $i = 1, \dots, M$, so $\pi^*$ is feasible.
+
+\emph{Step 2: saddle value and upper bound.} Because $\pi^*$ is feasible and $\alpha_i \lambda^*_i \ge 0$, every penalty term $-\alpha_i \lambda^*_i (J_{c,i}(\pi^*) - d)$ is nonnegative, so $J_r(\pi^*) \le L(\pi^*, \lambda^*)$. On the other hand, the second saddle-point inequality at $\lambda = 0 \in \R^M_{\ge 0}$ gives $L(\pi^*, \lambda^*) \le L(\pi^*, 0) = J_r(\pi^*)$. Hence $L(\pi^*, \lambda^*) = J_r(\pi^*)$. By the first saddle-point inequality, $\sup_{\pi \in \Pi'} L(\pi, \lambda^*) = L(\pi^*, \lambda^*) = J_r(\pi^*)$, and since $\pi^*$ is feasible,
+\[
+    D^* \le \sup_{\pi \in \Pi'} L(\pi, \lambda^*) = J_r(\pi^*) \le V^* .
+\]
+
+\emph{Step 3: weak duality and conclusion.} For every feasible $\pi \in \Pi'$ and every $\lambda \in \R^M_{\ge 0}$, nonnegativity of the penalty terms gives
+\[
+    J_r(\pi) \le L(\pi, \lambda) \le \sup_{\tilde{\pi} \in \Pi'} L(\tilde{\pi}, \lambda) .
+\]
+Taking the supremum over feasible $\pi \in \Pi'$ and the infimum over $\lambda \in \R^M_{\ge 0}$ yields $V^* \le D^*$. Combined with Step~2, we obtain $V^* \le D^* \le J_r(\pi^*) \le V^*$, so $D^* = J_r(\pi^*) = V^*$ and $\pi^*$ is optimal.
+\end{proof}
+
+\begin{remark}[Role of positive weights and duality gaps]\label{rem:saddle-point-general}
+The single CMDP~\eqref{eq:cmdp-problem} is the case $\Pi' = \Pi$, $M = 1$, and $\alpha_1 = 1$. In Chapter~\ref{chapter:problem_formulation}, $\Pi'$ is the context-blind class $\Pblind$ or context-conditioned class $\Pcond$ (Definition~\ref{def:policy-classes}), and $\alpha_i$ are context probabilities $\mu(x)$ or $q(x)$. Every weight must be strictly positive: if $\alpha_i = 0$, then $\lambda_i$ drops out of $L$ and a saddle point can violate constraint $i$ (Section~\ref{section:curriculum-disturbance}). By contraposition, Lemma~\ref{lemma:saddle-point-optimal} implies that a problem with a strictly positive duality gap admits no saddle point $(\pi^*, \lambda^*)$ as a convergence target for primal-dual optimization.
+\end{remark}
+
+Whether the duality gap vanishes depends on convexity and strict feasibility \citep[Section~5.2.3]{boyd2004}. Intuitively, Slater's condition guarantees a strict safety margin so that optimal multipliers remain finite. Appendix~\ref{proof:lemma:strong-duality} proves the following lemma and highlights the exact step that relies on convexity.
+
+\begin{lemma}[Strong duality from convexity]\label{lemma:strong-duality}
+Let $\mathcal{V} \subset \R^m$ be nonempty, convex, and compact, let $M \in \mathbb{N}_{>0}$, let $f, g_1, \dots, g_M : \R^m \to \R$ be linear, and let $d \in \R$. Suppose there exists a strictly feasible point $\bar{v} \in \mathcal{V}$ with $g_i(\bar{v}) < d$ for all $i = 1, \dots, M$ (\textbf{Slater's condition}). Define
+\[
+    V^* := \sup \bigl\{ f(v) : v \in \mathcal{V},\ g_i(v) \le d \text{ for } i = 1, \dots, M \bigr\},
+    \qquad
+    D^* := \inf_{\lambda \in \R^M_{\ge 0}}\, \max_{v \in \mathcal{V}} \Bigl[ f(v) - \sum_{i=1}^{M} \lambda_i \bigl( g_i(v) - d \bigr) \Bigr] .
+\]
+Then the primal supremum is attained, $D^* = V^*$, and the dual infimum is attained.
+\end{lemma}
+
+\begin{corollary}[Zero duality gap of a CMDP]\label{cor:cmdp-strong-duality}
+Let $\mathcal{M}$ be a finite CMDP under the discounted criterion. If there exists a policy $\bar{\pi} \in \Pi$ with $J_c(\bar{\pi}) < d$, then problem~\eqref{eq:cmdp-problem} has zero duality gap and its dual infimum is attained.
+\end{corollary}
+
+\begin{proof}
+By Lemma~\ref{lemma:occupancy-measures}, $\mathcal{V}$ is nonempty, convex, and compact. By Equation~\eqref{eq:return-linear-in-occupancy}, $J_r(\pi)$ and $J_c(\pi)$ are linear functions of $\nu^{\pi}$, so rewriting both the primal problem~\eqref{eq:cmdp-problem} and the dual problem $D^*$ over $\mathcal{V} = \{ \nu^{\pi} : \pi \in \Pi \}$ matches Lemma~\ref{lemma:strong-duality} with $M = 1$. Since $\nu^{\bar{\pi}} \in \mathcal{V}$ satisfies Slater's condition ($J_c(\bar{\pi}) < d$), Lemma~\ref{lemma:strong-duality} gives $D^* = V^*$ and attainment of the dual infimum.
+\end{proof}
+
+Corollary~\ref{cor:cmdp-strong-duality} rests on one structural property: the set of occupancy measures $\mathcal{V}$ is convex. Chapter~\ref{chapter:problem_formulation} shows that this convexity can fail when one context-blind policy must solve a family of CMDPs, and identifies sufficient conditions under which it is preserved.
+
+\subsection{PPO-Lagrangian}\label{section:ppo-lagrangian}
+
+In continuous control, solving a CMDP as an exact linear program is infeasible. We instead use PPO-Lagrangian \citep{ray2019}, which searches approximately for a saddle point by alternating neural-network policy updates that raise $L$ with dual updates on the multiplier that enforce the cost threshold.
+
+Let $\pi_\theta$ be a parameterized policy with weights $\theta$. In each training round, the current policy $\pi_{\theta_{\mathrm{old}}}$ collects rollouts with probability-density ratios $\omega_t(\theta) := \pi_\theta(a_t \mid s_t) / \pi_{\theta_{\mathrm{old}}}(a_t \mid s_t)$. Proximal Policy Optimization (PPO) \citep{schulman2017} updates $\theta$ by maximizing the clipped surrogate objective
+\begin{equation}
+\label{eq:ppo-objective}
+    \E_t \Bigl[ \min \bigl( \omega_t(\theta)\, \hat{A}_t,\ \operatorname{clip}\bigl( \omega_t(\theta), 1 - \epsilon_{\mathrm{clip}}, 1 + \epsilon_{\mathrm{clip}} \bigr)\, \hat{A}_t \bigr) \Bigr] ,
+\end{equation}
+where $\E_t$ averages over the batch, $\hat{A}_t$ estimates the advantage (expected excess return over the state value) of taking action $a_t$ in state $s_t$, and $\operatorname{clip}(u, a, b) := \min\{\max\{u, a\}, b\}$ with $\epsilon_{\mathrm{clip}} > 0$ limits how far the updated policy can move from $\pi_{\theta_{\mathrm{old}}}$.
+
+PPO-Lagrangian trains separate value networks $V_r$ and $V_c$ for reward and cost to estimate a reward advantage $\hat{A}^r_t$ and a cost advantage $\hat{A}^c_t$ via generalized advantage estimation (GAE) \citep{schulman2016}. Over a rollout segment of length $K$ with discount factor $\gamma \in (0, 1)$ and GAE parameter $\lambda_{\mathrm{GAE}} \in [0, 1]$, the reward temporal-difference residual and advantage estimate are
+\[
+    \delta^{\mathrm{TD}, r}_t := r_t + \gamma V_r(s_{t+1}) - V_r(s_t)
+    \qquad \text{and} \qquad
+    \hat{A}^r_t := \sum_{j=0}^{K-1-t} (\gamma \lambda_{\mathrm{GAE}})^j\, \delta^{\mathrm{TD}, r}_{t+j} ,
+\]
+with $\hat{A}^c_t$ computed identically from cost $c_t$ and cost critic $V_c$. Weighting the cost advantage by the current multiplier $\lambda \ge 0$ gives the combined Lagrangian advantage
+\begin{equation}
+\label{eq:lagrangian-advantage}
+    \hat{A}_t := \hat{A}^r_t - \lambda\, \hat{A}^c_t .
+\end{equation}
+At $\theta = \theta_{\mathrm{old}}$, the gradient of~\eqref{eq:ppo-objective} with~\eqref{eq:lagrangian-advantage} estimates $\nabla_\theta L(\pi_\theta, \lambda)$.
+
+After each policy update, the multiplier takes a projected gradient descent step on $L$ with respect to $\lambda$. Because $\partial L / \partial \lambda = -(J_c(\pi) - d)$, this update raises the multiplier whenever the estimated batch cost $\hat{J}_c$ exceeds $d$ and lowers it (clamped at zero) whenever the policy has safety margin:
+\begin{equation}
+\label{eq:multiplier-update}
+    \lambda \leftarrow \pospart{ \lambda + \eta \bigl( \hat{J}_c - d \bigr) } ,
+\end{equation}
+where $\eta > 0$ is the multiplier rate and $\pospart{y} := \max\{y, 0\}$. Under a per-context constraint, the scalar $\lambda$ becomes a context-dependent function $\lambda(x)$ evaluated at each transition's context (parameterized by a neural network in Section~\ref{section:learning-setup}).
+
+\section{Curriculum learning}\label{section:curriculum-learning}
+
+A \textbf{curriculum} is a sequence $(q_k)_{k = 0, 1, \dots}$ of training distributions $q_k \in \Delta(X)$ from which episode contexts are drawn in each training round $k$. Non-curriculum training fixes $q_k = \mu$ in every round. When $\mu$ is uniform over the training contexts, as in our experiments, we refer to this baseline as \textbf{uniform sampling}. An automatic curriculum instead updates $q_{k+1}$ from the agent's recent experience \citep{narvekar2020, portelas2020} so that training focuses on contexts with high learning potential or enforces a cost threshold during exploration \citep{turchetta2020, koprulu2025}. Our experiments compare two automatic curricula with contrasting designs: Prioritized Level Replay ignores safety costs completely, whereas Safe Curriculum Generation explicitly enforces a cost threshold during sampling.
+
+\subsection{Prioritized Level Replay (PLR)}\label{section:plr}
+
+Prioritized Level Replay (PLR) \citep{jiang2021plr} constructs the training distribution $q_k \in \Delta(X)$ by prioritizing previously encountered contexts (called \emph{levels}) that score high on a measure of learning potential for the current policy. At the start of round $k$, PLR maintains a finite buffer $B_k \subseteq X$ of previously seen contexts. For each context $x \in B_k$, it stores a learning-potential score $\mathrm{score}_k(x) \in \R$ and a staleness count $\mathrm{stale}_k(x) := k - k_{\mathrm{last}}(x) \in \mathbb{N}_{>0}$ measuring how many episodes (in \citet{jiang2021plr}) or training rounds (in Section~\ref{section:training-distributions}) have elapsed since $\mathrm{score}_k(x)$ was last updated at index $k_{\mathrm{last}}(x) < k$.
+
+At the start of an episode, PLR either samples a new context or replays a seen context from a discrete replay distribution $q_k^{\mathrm{replay}}$ supported on $B_k$. In the original finite-set formulation of \citet{jiang2021plr}, the non-replay branch draws an unseen context from $X \setminus B_k$ and the replay probability grows as $p_k = |B_k| / |X|$ until all contexts are seen, whereas on unbounded spaces $p_k$ is fixed to a constant $p \in (0, 1]$ once the buffer is populated \citep{jiang2021plr, jiang2021replay}. When the non-replay branch draws directly from $\mu$ with fixed probability $1 - p$ (as in continuous spaces and in our parallel-environment adaptation in Section~\ref{section:training-distributions}), the training distribution takes the mixture form
+\[
+    q_k = (1 - p_k)\,\mu + p_k\, q_k^{\mathrm{replay}} ,
+\]
+with $p_k = 0$ when $B_k$ is empty and $p_k = p$ otherwise.
+
+The replay distribution $q_k^{\mathrm{replay}}$ mixes a score-based distribution $q_k^{\mathrm{score}}$ with a staleness-based distribution $q_k^{\mathrm{stale}}$ over $B_k$. For each $x \in B_k$,
+\begin{equation}
+\label{eq:plr-replay}
+    q_k^{\mathrm{replay}}(x) := (1 - \rho)\, q_k^{\mathrm{score}}(x) + \rho\, q_k^{\mathrm{stale}}(x) ,
+\end{equation}
+where the staleness coefficient $\rho \in [0, 1]$ balances prioritizing contexts with high learning potential against revisiting stale contexts whose stored scores may be outdated as the policy updates. Under rank-based prioritization \citep{jiang2021plr}, the two component distributions are defined for all $x \in B_k$ as
+\[
+    q_k^{\mathrm{score}}(x) := \frac{\operatorname{rank}_k(x)^{-1/\beta}}{\sum_{x' \in B_k} \operatorname{rank}_k(x')^{-1/\beta}}
+    \qquad \text{and} \qquad
+    q_k^{\mathrm{stale}}(x) := \frac{\mathrm{stale}_k(x)}{\sum_{x' \in B_k} \mathrm{stale}_k(x')} ,
+\]
+where $\operatorname{rank}_k(x) \in \{1, \dots, |B_k|\}$ is the rank of $x$ when contexts in $B_k$ are sorted in descending order of $\mathrm{score}_k(x)$ (with ties broken arbitrarily), and $\beta > 0$ is a temperature hyperparameter where smaller $\beta$ concentrates probability more strongly on top-ranked contexts.
+
+In practice, after rolling out a finite trajectory $\tau$ of length $T < \infty$ in context $x$, $\mathrm{score}_k(x)$ is updated to the mean absolute reward advantage over $\tau$ \citep{jiang2021plr}:
+\begin{equation}
+\label{eq:plr-score}
+    \mathrm{score}(\tau) := \frac{1}{T} \sum_{t=0}^{T-1} \bigl| \hat{A}^r_t \bigr| ,
+\end{equation}
+or its positive-only variant \citep{jiang2021replay}. Under PPO with GAE, the reward value target is $\hat{V}^r_t = V_r(s_t) + \hat{A}^r_t$, so $|\hat{A}^r_t| = |\hat{V}^r_t - V_r(s_t)|$ equals the $L_1$ value prediction error of the reward critic. A high score signals a mismatch between critic predictions and observed returns, which suggests that the policy has not yet mastered context $x$.
+
+\subsection{Safe Curriculum Generation (SCG)}\label{section:scg}
+
+Safe Curriculum Generation (SCG) \citep{koprulu2025} constructs a context curriculum designed to minimize constraint violations \emph{during} training while still converging to a safe, high-return policy on the target distribution $\mu$. Extending the optimal-transport curriculum CURROT \citep{klink2022} with an explicit safety requirement, SCG maintains buffers of recently successful and unsuccessful episodes to fit two context-level predictors for the round-$k$ policy $\pi_k$: an estimated return $\hat{J}_r(\pi_k, x)$ and an estimated cost $\hat{J}_c(\pi_k, x)$. From the successful buffer, it also constructs a source distribution $q_k^{+}$ (a Gaussian mixture during initialization, and an empirical particle distribution once both thresholds are met).
+
+Given these estimates, SCG chooses the next training distribution $q_{k+1}$ as the distribution closest to $\mu$ among those supported exclusively on contexts where $\pi_k$ is estimated to meet both a performance threshold and a cost threshold:
+\begin{equation}
+\label{eq:scg-update}
+    q_{k+1} \in \operatorname*{arg\,min}_{q \in \Delta(X)} W_2(q, \mu)
+    \quad \text{subject to} \quad
+    \begin{cases}
+        x \in \supp(q) \ \Rightarrow\ \hat{J}_r(\pi_k, x) \ge \zeta, \\
+        x \in \supp(q) \ \Rightarrow\ \hat{J}_c(\pi_k, x) \le \tilde{d}, \\
+        W_2(q, q_k^{+}) \le \epsilon .
+    \end{cases}
+\end{equation}
+Here $W_2(q_1, q_2) := \bigl(\inf_{\Gamma \in \mathcal{C}(q_1, q_2)} \E_{(x, x') \sim \Gamma}[\|x - x'\|_2^2]\bigr)^{1/2}$ is the 2-Wasserstein distance over $X$ with respect to Euclidean distance (where $\mathcal{C}(q_1, q_2)$ is the set of couplings of $q_1$ and $q_2$), $\zeta$ is a performance threshold, and $\tilde{d}$ is a curriculum cost threshold separate from the learner's cost threshold $d$ (typically set above $d$ so the curriculum does not stall on slightly infeasible contexts). The first constraint inherits CURROT's competence requirement, the second adds SCG's safety requirement, and the third bounds the step away from $q_k^{+}$ by $\epsilon > 0$ so the curriculum expands smoothly from contexts the agent already handles safely.
+
+Because an untrained policy may initially meet neither threshold anywhere, SCG reaches update~\eqref{eq:scg-update} in three phases. In the first phase, it prioritizes safety by keeping the lowest-cost contexts sampled so far and exploring around them until their median cost drops to at most $\tilde{d}$. In the second phase, it prioritizes performance by keeping the highest-return contexts and exploring around them until their median return reaches at least $\zeta$. Once both median thresholds are met, SCG enters the third phase, builds $q_k^{+}$ as the empirical distribution over contexts satisfying both thresholds, and applies~\eqref{eq:scg-update} to move progressively toward $\mu$.
+
+\citet{koprulu2025} evaluate SCG on continuous context spaces under formulation \Fone{} (context-conditioned policy, aggregate constraint) with $d = 0$. Because SCG reads only episode contexts, returns, and costs, it pairs directly with per-context multipliers via the discrete-grid adaptations in Section~\ref{section:training-distributions}.

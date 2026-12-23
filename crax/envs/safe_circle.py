@@ -351,7 +351,7 @@ class SafeCircle(PipelineEnv, ABC):
         self._max_placement_attempts = max_placement_attempts
         self._max_layout_attempts = max_layout_attempts
 
-        # The context (crax/envs/context.py, docs/acl/design/hazard_activation.md): how many
+        # The context (crax/envs/context.py, docs/archive/design/hazard_activation.md): how many
         # hazards of each variable group are active this episode, and the boundaries.
         self._active_hazard_counts = self._hazard_manager.validate_active_counts(type(self).__name__, active_hazard_counts)
 

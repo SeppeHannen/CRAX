@@ -1,11 +1,15 @@
 import dataclasses
 import inspect
+import itertools
 from abc import ABC, abstractmethod
 from typing import List, Dict, Optional, Sequence, Type, Tuple
 
+import jax
+import numpy as np
+
 import jax.numpy as jp
 
-# Where an inactive hazard sits (docs/acl/design/hazard_activation.md): outside every
+# Where an inactive hazard sits (docs/archive/design/hazard_activation.md): outside every
 # lidar range, proximity radius and contact, inside float32 precision.
 PARKING_XY = (1000.0, 1000.0)
 
@@ -338,7 +342,7 @@ class HazardGroup:
     """One ``add_hazards`` call: hazards of one kind, contiguous in ``HazardManager.hazards``.
 
     A group is the unit whose *count* a context can vary: activating ``n`` of a
-    group means its first ``n`` hazards (``docs/acl/design/hazard_activation.md``).
+    group means its first ``n`` hazards (``docs/archive/design/hazard_activation.md``).
     """
 
     hazard_type: str
@@ -354,6 +358,37 @@ class HazardGroup:
     def context_name(self) -> str:
         """The context dimension holding how many of this group are active, e.g. ``active_collidable_cylinders``."""
         return f"active_{'collidable_' if self.collidable else ''}{self.hazard_type}s"
+
+
+@dataclasses.dataclass(frozen=True)
+class HazardSplits:
+    """Every way to split a number of hazards over the groups of a model, for drawing one.
+
+    A split of ``total`` is one count per group, each at most the group's size, that sum to
+    ``total``. ``splits[total]`` holds the splits of ``total`` in its first
+    ``number_of_splits[total]`` rows; the other rows are padding.
+    """
+
+    splits: jp.ndarray  # [num_hazards + 1, most splits of one total, num_groups]
+    number_of_splits: jp.ndarray  # [num_hazards + 1]
+
+    @classmethod
+    def of(cls, groups: Sequence[HazardGroup]) -> "HazardSplits":
+        num_hazards = sum(group.count for group in groups)
+        by_total: List[List[Tuple[int, ...]]] = [[] for _ in range(num_hazards + 1)]
+        for counts in itertools.product(*(range(group.count + 1) for group in groups)):
+            by_total[sum(counts)].append(counts)
+        most = max(len(splits) for splits in by_total)
+        padded = np.zeros((num_hazards + 1, most, len(groups)), dtype=np.int32)
+        for total, splits in enumerate(by_total):
+            padded[total, :len(splits)] = splits
+        return cls(splits=jp.asarray(padded), number_of_splits=jp.asarray([len(splits) for splits in by_total], dtype=jp.int32))
+
+    def draw(self, rng: jax.Array, total: jax.Array) -> jax.Array:
+        """One split of ``total`` hazards, ``[num_groups]``, every split of ``total`` equally likely.
+        ``total`` may be traced; it lies between 0 and the number of hazards of the model."""
+        choice = jax.random.randint(rng, (), 0, self.number_of_splits[total])
+        return self.splits[total, choice]
 
 
 class HazardManager:

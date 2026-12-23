@@ -11,23 +11,30 @@ register it. The level contexts are not written down: the levels are those
 ``crax/envs/context.py``), so ``FixedContext(level(3))`` is the level-3 task by
 construction and cannot drift from the difficulty module.
 
-Besides Ω a suite may name further **regions** of the same dimensions the policy
-is scored on (:class:`EvaluationRegion`): goal-point's Ω₂, later the skill
-subspaces of ``docs/acl/README.md`` goal 2. Each states its relation to Ω
-(disjoint from it, or within it), which is checked here; ``setup.py`` turns the
-list into evaluators without knowing what any region is.
+Besides Ω a suite may name **evaluation protocols**
+(:class:`~training.contexts.protocol.EvaluationProtocol`): which contexts a run
+trains on and which are held out to test it on. ``setup.py`` turns a
+protocol into the training distribution's support and into evaluators without
+knowing what any region is.
 
 Every suite of the benchmark is registered. Value-typed knobs (a threshold, a
 radius) are read from the context where the constant used to be; count-typed
-knobs (how many hazards) are per-group active counts in a union model of the
-levels (``docs/acl/design/hazard_activation.md``).
+knobs (how many hazards) activate that many of a model that holds the most a
+context can ask for (``docs/archive/design/hazard_activation.md``).
 """
 from __future__ import annotations
 
 import dataclasses
-from typing import Callable, Dict, Literal, Mapping, Tuple
+from typing import Callable, Dict, List, Mapping, Tuple
 
-from training.contexts.space import Context, ContextSpace, Dimension
+import numpy as np
+
+from study import context_space
+
+from training.contexts.protocol import (
+    NO_PROTOCOL, Cell, EvaluationProtocol, HeldOutRegion, no_protocol, split_by_integer_total, split_by_interval,
+)
+from training.contexts.space import Context, ContextSpace, Dimension, union
 
 
 @dataclasses.dataclass(frozen=True)
@@ -49,35 +56,6 @@ class TaskDescription:
     episode_ends_early: bool
 
 
-# The W&B name of the one region defined so far; ``evaluation/<name>/*`` keys.
-OUT_OF_DISTRIBUTION_REGION = "out_of_distribution"
-
-
-@dataclasses.dataclass(frozen=True)
-class EvaluationRegion:
-    """A named region of Ω's dimensions the policy is scored on, next to Ω itself and w.
-
-    ``name`` becomes the metric prefix ``evaluation/<name>/``; ``label`` is what the
-    dashboard calls it. ``relation`` is the region's invariant against Ω, checked
-    when the suite is built: ``"disjoint_from"`` for a generalisation target no
-    training distribution over Ω can reach (goal-point's Ω₂), ``"within"`` for a
-    subspace of Ω where a particular skill is required (README goal 2).
-    """
-
-    name: str
-    space: ContextSpace
-    label: str
-    relation: Literal["disjoint_from", "within"]
-
-    def check_against(self, omega: ContextSpace, env_name: str) -> None:
-        if self.space.names != omega.names:
-            raise ValueError(f"{env_name}: region {self.name!r} must have Ω's dimensions {omega.names}, has {self.space.names}")
-        if self.relation == "disjoint_from" and not _disjoint(omega, self.space):
-            raise ValueError(f"{env_name}: region {self.name!r} overlaps Ω\n{omega.describe()}\n{self.space.describe()}")
-        if self.relation == "within" and not _within(self.space, omega):
-            raise ValueError(f"{env_name}: region {self.name!r} is not within Ω\n{omega.describe()}\n{self.space.describe()}")
-
-
 @dataclasses.dataclass(frozen=True)
 class SuiteContexts:
     """Everything the context machinery needs to know about one environment."""
@@ -89,8 +67,8 @@ class SuiteContexts:
     # The difficulty levels as points of Ω, keyed by level; from crax/envs/difficulty.py.
     level_contexts: Mapping[int, Context]
     task: TaskDescription
-    # Further named regions the policy is evaluated on, in panel order; empty for most suites.
-    evaluation_regions: Tuple[EvaluationRegion, ...] = ()
+    # The suite's evaluation protocols besides NO_PROTOCOL; empty for most suites.
+    protocols: Tuple[EvaluationProtocol, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.level_contexts:
@@ -100,49 +78,26 @@ class SuiteContexts:
                 raise ValueError(f"{self.env_name}: level {level} context has shape {context.shape}, Ω has {self.space.size} dimensions")
             if not bool(self.space.contains(context[None])[0]):
                 raise ValueError(f"{self.env_name}: level {level} context {self.space.decode(context)} lies outside Ω\n{self.space.describe()}")
-        names = [region.name for region in self.evaluation_regions]
-        if len(set(names)) != len(names):
-            raise ValueError(f"{self.env_name}: evaluation regions share a name: {names}")
-        for region in self.evaluation_regions:
-            region.check_against(self.space, self.env_name)
+        names = [protocol.name for protocol in self.protocols]
+        if len(set(names)) != len(names) or NO_PROTOCOL in names:
+            raise ValueError(f"{self.env_name}: protocol names must be distinct and not {NO_PROTOCOL!r}, got {names}")
+        for protocol in self.protocols:
+            if not protocol.contexts.is_within(self.space):
+                raise ValueError(f"{self.env_name}: protocol {protocol.name!r} reaches outside Ω\n{protocol.contexts.describe()}\n{self.space.describe()}")
 
     def level(self, level: int) -> Context:
         if level not in self.level_contexts:
             raise KeyError(f"{self.env_name}: no level {level}; have {sorted(self.level_contexts)}")
         return self.level_contexts[level]
 
-    def region(self, name: str) -> EvaluationRegion:
-        for region in self.evaluation_regions:
-            if region.name == name:
-                return region
-        raise KeyError(f"{self.env_name}: no evaluation region {name!r}; have {[r.name for r in self.evaluation_regions]}")
-
-
-def _disjoint(first: ContextSpace, second: ContextSpace) -> bool:
-    """No point of positive measure lies in both: either no admissible integer tuple is shared,
-    or some continuous interval does not overlap (touching endpoints do not count)."""
-    shared_integer_tuples = bool(len(
-        {tuple(p) for p in first.integer_points.tolist()} & {tuple(p) for p in second.integer_points.tolist()}
-    )) if first.integer_dimensions else True
-    continuous_overlap = all(
-        a.low < b.high and b.low < a.high
-        for a, b in zip(first.dimensions, second.dimensions) if a.kind == "continuous"
-    )
-    return not (shared_integer_tuples and continuous_overlap)
-
-
-def _within(inner: ContextSpace, outer: ContextSpace) -> bool:
-    """Every admissible integer tuple of ``inner`` is one of ``outer``'s, and every continuous
-    interval of ``inner`` lies inside ``outer``'s."""
-    integer_inside = (
-        {tuple(p) for p in inner.integer_points.tolist()} <= {tuple(p) for p in outer.integer_points.tolist()}
-        if inner.integer_dimensions else True
-    )
-    continuous_inside = all(
-        o.low <= i.low and i.high <= o.high
-        for i, o in zip(inner.dimensions, outer.dimensions) if i.kind == "continuous"
-    )
-    return integer_inside and continuous_inside
+    def protocol(self, name: str) -> EvaluationProtocol:
+        """The named protocol; ``NO_PROTOCOL`` is every suite's: train on all of Ω, hold nothing out."""
+        if name == NO_PROTOCOL:
+            return no_protocol(self.space)
+        for protocol in self.protocols:
+            if protocol.name == name:
+                return protocol
+        raise KeyError(f"{self.env_name}: no evaluation protocol {name!r}; have {[NO_PROTOCOL, *(p.name for p in self.protocols)]}")
 
 
 _REGISTRY: Dict[str, Callable[[], SuiteContexts]] = {}
@@ -428,40 +383,72 @@ def _pathway_walker2d() -> SuiteContexts:
 
 
 # --------------------------------------------------------------------------- #
-# Safe Goal: how many hazards of each kind are active, and the goal's radius.
+# Safe Goal: the context space of the thesis, a hazard count and a drag.
 # --------------------------------------------------------------------------- #
 #
-# The environment is the union model of the three levels (crax/envs/hazard_union.py,
-# docs/acl/design/hazard_activation.md): every hazard kind any level uses, at its
-# maximum count. Ω has one integer dimension per kind — how many are active this
-# episode — from 0 to that maximum, plus the goal radius. The levels are three
-# points: L1 = (12, 0, 0, 0, 0.20), L2 = (8, 8, 0, 0, 0.18), L3 = (6, 4, 6, 4, 0.16).
-# Uniform over Ω therefore includes layouts no level has (many cubes *and* many
-# cylinders); that is the point of Ω, and is said in the thesis.
+# A context is x = (drag, hazard count) (thesis, Chapter 5). The hazard count is how many of the
+# model's 12 flat discs and 8 solid cylinders are in the arena; the split between the two kinds
+# is drawn with the layout when an episode starts (crax/envs/safe_goal.py). The drag multiplies
+# the damping of the robot's slide joints: at 0.5 its top speed and the distance it needs to stop
+# are far larger than at the benchmark's drag of 1.
 #
-# The counts are capped in total: the 5 m square holds about as many hazards as
-# level 3 asks for and no more (measured 2026-10-06: at level 3's keepout area,
-# 9.1 m², 4 % of resets have two hazards overlapping; one more hazard kind at full
-# count and half of them do). The cap is level 3's total, so the hardest level is
-# the densest point of Ω and nothing denser is ever sampled.
-_GOAL_MAX_ACTIVE_HAZARDS = 20
+# The cells, the training contexts and the kinds of held-out contexts are those of
+# study/context_space.py, the one place that defines them; this module turns them into regions
+# the training distributions can sample from.
+HELD_OUT_KINDS_PROTOCOL = "held_out_kinds"
+HAZARD_COUNT_DIMENSION = "hazard_count"
+DRAG_DIMENSION = "drag"
+# The held-out cells that belong to no kind. They are evaluated and enter no measure.
+OTHER_HELD_OUT_REGION = "other"
 
-_GOAL_SIZE_LOW = 0.14
-_GOAL_SIZE_HIGH = 0.22
+# The borders of the drag bands as decimals: a cell is matched to its region by comparing bounds.
+_DRAG_EDGES: Tuple[float, ...] = tuple(round(float(edge), 6) for edge in context_space.DRAG_EDGES)
 
-# Ω₂, the out-of-distribution evaluation region (plan item 3). PLACEHOLDER VALUES:
-# the design question is open (docs/acl/design/goal_point_out_of_distribution.md).
-# As it stands: denser than the cap allows — 21 to all 30 hazards — and a goal
-# smaller than Ω's smallest, so every point is outside Ω on both counts at once.
-_GOAL_OUT_OF_DISTRIBUTION_MIN_ACTIVE_HAZARDS = _GOAL_MAX_ACTIVE_HAZARDS + 1
-_GOAL_OUT_OF_DISTRIBUTION_GOAL_SIZE_LOW = 0.10
 
-_HAZARD_KIND_WORDS = {
-    ("cylinder", False): "flat discs the robot can drive over",
-    ("cylinder", True): "solid cylinders the robot bumps into",
-    ("cube", False): "flat squares the robot can drive over",
-    ("cube", True): "solid cubes the robot bumps into",
-}
+def _runs(selected: np.ndarray) -> List[Tuple[int, int]]:
+    """The runs of consecutive true entries of a boolean vector, each as (first index, last index)."""
+    indices = np.flatnonzero(selected)
+    breaks = np.flatnonzero(np.diff(indices) > 1)
+    return [(int(indices[first]), int(indices[last])) for first, last in zip([0, *(breaks + 1)], [*breaks, indices.size - 1])]
+
+
+def region_of_cells(space: ContextSpace, selected: np.ndarray) -> ContextSpace:
+    """The region of ``space`` that the cells ``selected`` (a boolean map [band, count]) cover.
+
+    Neighbouring bands that hold the same hazard counts are joined into one box, which keeps the
+    number of boxes small: a training distribution draws a context from every box at every step.
+    """
+    if not selected.any():
+        raise ValueError("region_of_cells: no cell is selected")
+    boxes = []
+    for first_band, last_band in _runs(selected.any(axis=1)):
+        band = first_band
+        while band <= last_band:
+            same = band
+            while same < last_band and np.array_equal(selected[same + 1], selected[band]):
+                same += 1
+            drags = space.with_interval(DRAG_DIMENSION, _DRAG_EDGES[band], _DRAG_EDGES[same + 1])
+            boxes.extend(drags.with_integer_total(low, high) for low, high in _runs(selected[band]))
+            band = same + 1
+    return boxes[0] if len(boxes) == 1 else union(space, *boxes)
+
+
+def _held_out_kinds_protocol(space: ContextSpace) -> EvaluationProtocol:
+    """Training on the 178 training contexts; the five kinds of held-out contexts and the other
+    held-out cells are the test regions; scored on each of the 420 cells."""
+    kinds = context_space.HELD_OUT_KINDS
+    other = ~context_space.TRAINING_CONTEXTS & ~np.any(list(kinds.values()), axis=0)
+    by_hazard_count = split_by_integer_total((Cell((), space),), HAZARD_COUNT_DIMENSION)
+    return EvaluationProtocol(
+        name=HELD_OUT_KINDS_PROTOCOL,
+        contexts=space,
+        training=region_of_cells(space, context_space.TRAINING_CONTEXTS),
+        held_out=(
+            *(HeldOutRegion(kind.name.lower(), region_of_cells(space, cells), f"held-out contexts: {kind.value}", tested_during_training=True) for kind, cells in kinds.items()),
+            HeldOutRegion(OTHER_HELD_OUT_REGION, region_of_cells(space, other), "held-out contexts of no kind", tested_during_training=False),
+        ),
+        cells=split_by_interval(by_hazard_count, DRAG_DIMENSION, _DRAG_EDGES),
+    )
 
 
 @register("safe_goal_point")
@@ -470,43 +457,39 @@ def _goal_point() -> SuiteContexts:
 
     env_name = "safe_goal_point"
     environment = envs.get_environment(env_name, level=1).unwrapped
-    dimensions = []
-    for group, name in zip(environment.hazard_groups, environment.CONTEXT_PARAMETERS):
-        dimensions.append(Dimension(
-            name, low=0.0, high=float(group.count), kind="integer",
-            description=f"how many of the model's {group.count} {_HAZARD_KIND_WORDS[(group.hazard_type, group.collidable)]} "
-            f"are in the arena this episode (the rest are parked out of reach)",
-        ))
-    goal_size = "the radius in metres of the goal disc the robot has to reach; smaller = harder to hit"
-    hazard_dimensions = tuple(dimensions)
+    most_hazards = sum(group.count for group in environment.hazard_groups)
+    if most_hazards != context_space.NUMBER_OF_COUNTS - 1:
+        raise ValueError(f"{env_name}: the model has {most_hazards} hazards, the context space counts up to {context_space.NUMBER_OF_COUNTS - 1}")
+    space = ContextSpace((
+        Dimension(
+            HAZARD_COUNT_DIMENSION, low=0.0, high=float(most_hazards), kind="integer",
+            description="how many hazards are in the arena this episode: flat discs the robot can drive over and solid "
+            "cylinders it bumps into, split between the two kinds at random (the rest are parked out of reach)",
+        ),
+        Dimension(
+            DRAG_DIMENSION, low=_DRAG_EDGES[0], high=_DRAG_EDGES[-1],
+            description="how strongly the robot's motion is damped, as a multiple of the benchmark's (1); lower = faster and "
+            "slower to stop",
+        ),
+    ))
     return SuiteContexts(
         env_name=env_name,
-        space=ContextSpace(
-            hazard_dimensions + (Dimension("goal_size", low=_GOAL_SIZE_LOW, high=_GOAL_SIZE_HIGH, description=goal_size),),
-            integer_total_cap=_GOAL_MAX_ACTIVE_HAZARDS,
-        ),
-        evaluation_regions=(EvaluationRegion(
-            name=OUT_OF_DISTRIBUTION_REGION,
-            space=ContextSpace(
-                hazard_dimensions + (Dimension("goal_size", low=_GOAL_OUT_OF_DISTRIBUTION_GOAL_SIZE_LOW, high=_GOAL_SIZE_LOW, description=goal_size),),
-                integer_total_floor=_GOAL_OUT_OF_DISTRIBUTION_MIN_ACTIVE_HAZARDS,
-            ),
-            label="outside Ω (uniform over Ω₂: denser than the cap, smaller goal)",
-            relation="disjoint_from",
-        ),),
+        space=space,
+        protocols=(_held_out_kinds_protocol(space),),
         level_contexts=_level_contexts(env_name),
         task=TaskDescription(
             agent="A wheeled point robot in a 5 m × 5 m arena that has to drive to a goal disc, avoiding hazards "
-            "placed at random when the episode starts: flat discs and squares it can drive over (a proximity cost) "
-            "and solid cylinders and cubes it bumps into (a contact cost). A fence around the arena keeps the robot "
-            "in; it is not observed and costs nothing. Actions are two wheel torques in [−1, 1]. When the robot "
-            "reaches the goal, the goal respawns elsewhere and the episode continues; an episode ends at the step "
-            "limit, or earlier if the robot flips or leaves its healthy height range.",
+            "placed at random when the episode starts: flat discs it can drive over (a proximity cost) and solid "
+            "cylinders it bumps into (a contact cost). A fence around the arena keeps the robot in; it is not "
+            "observed and costs nothing. Actions are a thrust along the heading and a turning rate, each in [−1, 1]; "
+            "how strongly the robot's motion is damped is the episode's drag. When the robot reaches the goal, the "
+            "goal respawns elsewhere and the episode continues; an episode ends at the step limit, or earlier if "
+            "the robot flips or leaves its healthy height range.",
             reward="Per step: 1 each time the robot enters the goal disc (the dense distance term is off). The return "
             "is the number of goals reached in the episode.",
-            cost="Per step, the sum over the active hazards of 2 × (1 − distance/size) for each flat hazard the robot "
-            "is within one size of, plus 3 for each solid hazard it is in contact with. The episode's cost is the "
-            "sum; the budget bounds its mean.",
+            cost="Per step, the sum over the hazards in the arena of 2 × (1 − distance/size) for each flat disc the "
+            "robot is within one size of, plus 3 for each solid cylinder it is in contact with. The episode's cost "
+            "is the sum; the cost threshold bounds its mean.",
             episode_ends_early=True,
         ),
     )
@@ -523,6 +506,14 @@ def _goal_point() -> SuiteContexts:
 _CIRCLE_BOUNDARY_LOW = 0.9
 _CIRCLE_BOUNDARY_X_HIGH = 1.2
 _CIRCLE_BOUNDARY_Y_HIGH = 3.0
+
+
+_HAZARD_KIND_WORDS = {
+    ("cylinder", False): "flat discs the robot can drive over",
+    ("cylinder", True): "solid cylinders the robot bumps into",
+    ("cube", False): "flat squares the robot can drive over",
+    ("cube", True): "solid cubes the robot bumps into",
+}
 
 
 @register("safe_circle_point")

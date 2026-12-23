@@ -44,7 +44,7 @@ from training import performance
 from training import pmap
 from training import rounds
 from training import types
-from training.evaluation import EpisodeRecorder, LearnerViewFunction
+from training.evaluation import CostTail, EpisodeRecorder, EvaluationPopulations, LearnerViewFunction
 from training.acme import running_statistics
 from training.acme import specs
 from training.agents.ppo import checkpoint
@@ -58,9 +58,16 @@ Metrics = types.Metrics
 
 _PMAP_AXIS_NAME = 'i'
 
-# Type alias for the post-step hook function
-PostStepFn = Callable[['TrainingState', Metrics], Tuple['TrainingState', Metrics]]
+# Type alias for the post-step hook function: (training state after SGD, the SGD
+# metrics, the round's transitions) -> (training state, extra metrics)
+PostStepFn = Callable[['TrainingState', Metrics, types.Transition], Tuple['TrainingState', Metrics]]
 
+
+
+# The keys of the learner state a checkpoint carries next to the policy
+# (checkpoint.save_learner_state); training/replay.py reads them back.
+LEARNER_COST_VALUE = 'cost_value'
+LEARNER_AUX_STATE = 'aux_state'
 
 
 @flax.struct.dataclass
@@ -93,7 +100,7 @@ def _evaluation_metric_name(key: str, evaluation_name: Optional[str]) -> str:
 
     The default (unnamed) evaluator keeps Brax's `eval/x`; named evaluators get
     their own W&B section per distribution so the panels for "policy scored on
-    the deployment task" and "... on uniform" are never mixed with training data.
+    the training contexts" and "... on held-out contexts" are never mixed with training data.
     """
     if evaluation_name is None or not key.startswith('eval/'):
         return key
@@ -268,10 +275,12 @@ def train(
         # curriculum hooks
         round_hook: Optional[rounds.RoundHook] = None,
         learning_signals_fn: Optional[rounds.LearningSignalsFunction] = None,
-        evaluation_wrap_env_fns: Optional[Mapping[str, Callable[[Any], Any]]] = None,
-        # episode review (docs/acl/design/episode_review.md)
+        evaluation_populations: Optional[EvaluationPopulations] = None,
+        # episode review (docs/archive/design/episode_review.md)
         learner_view_fn: Optional[LearnerViewFunction] = None,
         episode_recorder: Optional[EpisodeRecorder] = None,
+        # the shape of each evaluation's episode-cost distribution (training/evaluation/cost_tail.py)
+        cost_tail: Optional[CostTail] = None,
 ):
     """PPO training.
 
@@ -346,7 +355,10 @@ def train(
       loss_fn: Optional custom loss function. If None, uses compute_ppo_loss.
         For constrained RL variants, pass compute_ppo_lagrange_loss.
       post_step_fn: Optional function called after each training step.
-        Signature: (TrainingState, Metrics) -> (TrainingState, Metrics).
+        Signature: (TrainingState, Metrics, Transition) -> (TrainingState, Metrics);
+        the Transition is the round's rollout (leading dimensions
+        [batch_size * num_minibatches, unroll_length]), so a multiplier can be
+        updated from the recorded cost and context of every transition.
         Used for Lagrange multiplier updates in constrained RL.
       extra_fields: Extra fields to collect from env state during rollout.
         Default is ('truncation', 'episode_metrics', 'episode_done').
@@ -366,11 +378,11 @@ def train(
         under the parameters SGD starts from. Required with `round_hook`, whose
         `required_signals` must be a subset of `produces`; checked here, before
         anything compiles. Only the agent knows its objectives and where its
-        multiplier lives (docs/acl/design/learning_signals.md).
-      evaluation_wrap_env_fns: optional `name -> wrap_env_fn`. One evaluator per
-        entry, all on the same eval environment, reported under
-        `evaluation/<name>/...`. Default: one evaluator using `wrap_env_fn`,
-        reported under `eval/...` as before.
+        multiplier lives (docs/archive/design/learning_signals.md).
+      evaluation_populations: optional named sets of contexts the policy is tested
+        on, `num_eval_envs` episodes each, all in one rollout and reported under
+        `evaluation/<name>/...` (training/evaluation/populations.py). Default: one
+        evaluation using `wrap_env_fn`, reported under `eval/...` as before.
       learner_view_fn: the agent's `LearnerViewFunction`: its critics' values, its
         multiplier and the advantages its loss forms, for a batch of whole
         episodes. Supplied by the agent (ppo_lag/train.py), unconditionally,
@@ -379,9 +391,13 @@ def train(
       episode_recorder: if given, every evaluator keeps the first
         `episode_recorder.num_episodes` of its episodes whole and the recorder
         writes them, with the learner's view of every step, as episode records
-        (docs/acl/design/episode_review.md). Supplied by the entry point from
+        (docs/archive/design/episode_review.md). Supplied by the entry point from
         `--record_episodes`, like `round_hook`; refused before anything compiles
         when the agent has no `learner_view_fn`.
+      cost_tail: if given, every evaluator also reports the median episode cost
+        and the fractions of episodes over the budget and over four times it.
+        Supplied by the agent that holds the constraint (ppo_lag/train.py), which
+        is the one that knows the episodic budget.
 
     Returns:
       Tuple of (make_policy function, network params, metrics)
@@ -446,7 +462,7 @@ def train(
                 f'{sorted(signal.name for signal in missing_signals)}; it produces '
                 f'{sorted(signal.name for signal in learning_signals_fn.produces)}'
             )
-        epochs_per_evaluation = int(num_training_steps_per_epoch)
+        epochs_per_evaluation = rounds.rounds_between_evaluations(num_timesteps, num_evals, env_step_per_training_step)
         num_training_steps_per_epoch = 1
         extra_fields = tuple(dict.fromkeys(extra_fields + tuple(round_hook.extra_fields)))
     if episode_recorder is not None and learner_view_fn is None:
@@ -581,7 +597,25 @@ def train(
     ):
         optimizer_state, params, key = carry
         key, key_loss = jax.random.split(key)
-        
+
+        if augment_pixels:
+            # DrQ random translation, one shift per trajectory held across its steps. Applied
+            # here, to the minibatch, rather than to the whole round's data in `sgd_step`: the
+            # distribution of shifts is the same (every trajectory draws a fresh shift each
+            # pass either way), and the translated copy held in memory is one minibatch of
+            # frames, not the round's. At 655 360 transitions of 64x64x9 pixels the round's
+            # copy alone was ~48 GB (2026-10-18).
+            key, key_rt = jax.random.split(key)
+            r_translate = functools.partial(_random_translate_pixels, key=key_rt)
+            data = types.Transition(
+                observation=r_translate(data.observation),
+                action=data.action,
+                reward=data.reward,
+                discount=data.discount,
+                next_observation=r_translate(data.next_observation),
+                extras=data.extras,
+            )
+
         if use_aux_in_loss:
             # Custom loss function with aux_state support
             (_, metrics), params, optimizer_state = gradient_update_fn(
@@ -613,18 +647,6 @@ def train(
     ):
         optimizer_state, params, key = carry
         key, key_perm, key_grad = jax.random.split(key, 3)
-
-        if augment_pixels:
-            key, key_rt = jax.random.split(key)
-            r_translate = functools.partial(_random_translate_pixels, key=key_rt)
-            data = types.Transition(
-                observation=r_translate(data.observation),
-                action=data.action,
-                reward=data.reward,
-                discount=data.discount,
-                next_observation=r_translate(data.next_observation),
-                extras=data.extras,
-            )
 
         def convert_data(x: jnp.ndarray):
             x = jax.random.permutation(key_perm, x)
@@ -731,7 +753,7 @@ def train(
         # Apply post-step hook if provided (for Lagrange multiplier updates, etc.)
         if post_step_fn is not None:
             with tracker.scope("post_step"):
-                new_training_state, extra_metrics = post_step_fn(new_training_state, metrics)
+                new_training_state, extra_metrics = post_step_fn(new_training_state, metrics, data)
             metrics = {**metrics, **extra_metrics}
 
         if log_training_metrics:
@@ -791,7 +813,7 @@ def train(
     # Handle optional cost_value network for constrained RL variants
     cost_value_params = None
     if ppo_network.cost_value_network is not None:
-        cost_value_params = ppo_network.cost_value_network.init(key_value)
+        cost_value_params = ppo_network.cost_value_network.init(key_cost_value)
 
     encoder_params = None
     if ppo_network.encoder_network is not None:
@@ -898,33 +920,35 @@ def train(
         training_state,
     )
 
-    # Only create evaluators if evaluation is enabled: one per named evaluation
-    # distribution (metrics under evaluation/<name>/...), or the single default one.
-    evaluators: Dict[Optional[str], acting.Evaluator] = {}
+    # Only create the evaluator if evaluation is enabled: one rollout over all named
+    # populations (metrics under evaluation/<name>/...), or the single unnamed evaluation.
+    evaluator: Optional[acting.Evaluator] = None
+    evaluation_names: Tuple[Optional[str], ...] = evaluation_populations.names if evaluation_populations is not None else (None,)
     if num_evals > 0:
-        raw_eval_env = eval_env or environment
-        for name, evaluation_wrap_env_fn in (evaluation_wrap_env_fns or {None: wrap_env_fn}).items():
-            eval_env = _maybe_wrap_env(
-                raw_eval_env,
-                wrap_env,
-                num_eval_envs,
-                episode_length,
-                action_repeat,
-                device_count=1,  # eval on the host only
-                key_env=eval_key,
-                wrap_env_fn=evaluation_wrap_env_fn,
-                randomization_fn=randomization_fn,
-                vision_kwargs=vision_kwargs,
-            )
-            evaluators[name] = acting.Evaluator(
-                eval_env,
-                functools.partial(make_policy, deterministic=deterministic_eval),
-                num_eval_envs=num_eval_envs,
-                episode_length=episode_length,
-                action_repeat=action_repeat,
-                key=eval_key,
-                recording=episode_recorder.recording if episode_recorder is not None else None,
-            )
+        total_eval_envs = num_eval_envs * len(evaluation_names)
+        eval_env = _maybe_wrap_env(
+            eval_env or environment,
+            wrap_env,
+            total_eval_envs,
+            episode_length,
+            action_repeat,
+            device_count=1,  # eval on the host only
+            key_env=eval_key,
+            wrap_env_fn=evaluation_populations.wrap_env_fn if evaluation_populations is not None else wrap_env_fn,
+            randomization_fn=randomization_fn,
+            vision_kwargs=vision_kwargs,
+        )
+        evaluator = acting.Evaluator(
+            eval_env,
+            functools.partial(make_policy, deterministic=deterministic_eval),
+            num_eval_envs=total_eval_envs,
+            episode_length=episode_length,
+            action_repeat=action_repeat,
+            key=eval_key,
+            recording=episode_recorder.recording if episode_recorder is not None else None,
+            cost_tail=cost_tail,
+            num_populations=len(evaluation_names),
+        )
 
     if learner_view_fn is not None:
         learner_view = jax.jit(functools.partial(
@@ -933,12 +957,12 @@ def train(
         ))
 
     def run_evaluations(learner: TrainingState, environment_steps: int, training_metrics: Metrics) -> Metrics:
-        """Score the frozen policy on every evaluation distribution; with a recorder, also keep
+        """Score the frozen policy on every evaluation population; with a recorder, also keep
         the first episodes of each, with the learner's view of them, as records."""
         policy_params = _policy_params_tuple(learner)
         metrics = dict(training_metrics)
-        for name, evaluator in evaluators.items():
-            evaluation_metrics, recorded = evaluator.run_recorded_evaluation(policy_params, training_metrics={})
+        results = evaluator.run_evaluation_by_population(policy_params, training_metrics={})
+        for name, (evaluation_metrics, recorded) in zip(evaluation_names, results):
             for key, value in evaluation_metrics.items():
                 metrics[_evaluation_metric_name(key, name)] = value
             if episode_recorder is not None:
@@ -949,7 +973,7 @@ def train(
 
     # Run initial eval
     metrics = {}
-    if process_id == 0 and num_evals > 1 and evaluators:
+    if process_id == 0 and num_evals > 1:
         with tracker.phase("initial_evaluation"):
             metrics = run_evaluations(_unpmap(training_state), 0, training_metrics={})
         logging.info(metrics)
@@ -990,7 +1014,7 @@ def train(
             current_step = int(_unpmap(training_state.env_steps))
             round_metrics = {}
             if round_hook is not None:  # one round per epoch, so epoch_index is the round index
-                env_state, round_metrics = round_hook.on_round_end(epoch_index, env_state)
+                env_state, round_metrics = round_hook.on_round_end(epoch_index, _unpmap(training_state.aux_state), env_state)
             epoch_index += 1
             progress_fn(current_step, {**training_metrics, **round_metrics})
 
@@ -1018,9 +1042,18 @@ def train(
             checkpoint.save(
                 save_checkpoint_path, current_step, params, ckpt_config
             )
+            # What the learner knows beyond the policy: the cost critic and the
+            # constraint's multipliers (a constrained agent's aux_state). Saved next
+            # to the policy tuple so a replay can compute the learner's view of an
+            # episode (training/replay.py); the policy tuple keeps its shape.
+            learner = _unpmap(training_state)
+            checkpoint.save_learner_state(
+                save_checkpoint_path, current_step,
+                {LEARNER_COST_VALUE: learner.params.cost_value, LEARNER_AUX_STATE: learner.aux_state},
+            )
 
         # Only run evaluation if enabled
-        if evaluators:
+        if evaluator is not None:
             metrics = run_evaluations(_unpmap(training_state), current_step, training_metrics)
             logging.info(metrics)
             progress_fn(current_step, metrics)

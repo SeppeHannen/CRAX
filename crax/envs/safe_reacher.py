@@ -28,7 +28,7 @@ class SafeReacher(PipelineEnv):
     _LINK1_LENGTH = 0.1
     _LINK2_LENGTH = 0.11  # includes fingertip
 
-    # The one knob of this suite (crax/envs/context.py, docs/acl/design/hazard_activation.md):
+    # The one knob of this suite (crax/envs/context.py, docs/archive/design/hazard_activation.md):
     # how many of the model's hazards are in the arena this episode; the rest are parked.
     CONTEXT_PARAMETERS: Tuple[str, ...] = ("active_hazards",)
 

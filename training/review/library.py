@@ -19,7 +19,7 @@ from typing import Dict, List, Sequence, Tuple
 import numpy as np
 import wandb
 
-from training.evaluation.record import RECORDS_DIRECTORY, SUFFIX, EpisodeRecord
+from training.evaluation.record import METADATA_KEY, RECORDS_DIRECTORY, SUFFIX, EpisodeRecord
 
 
 @dataclasses.dataclass(frozen=True)
@@ -42,7 +42,7 @@ class EpisodeSummary:
     @classmethod
     def read(cls, index: int, path: pathlib.Path) -> "EpisodeSummary":
         with np.load(path) as contents:
-            metadata = json.loads(str(contents["metadata"]))
+            metadata = json.loads(str(contents[METADATA_KEY]))
             reward, cost, context = contents["reward"], contents["cost"], contents["context"]
         return cls(
             index=index, path=path, env_name=str(metadata["env_name"]), run_name=str(metadata["run_name"]),

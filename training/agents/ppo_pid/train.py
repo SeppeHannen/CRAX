@@ -3,7 +3,7 @@
 Thin wrapper around the base PPO trainer with PID-based Lagrangian constraint handling.
 """
 
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import flax
 import jax
@@ -13,6 +13,7 @@ from crax import base
 from crax import envs
 from training import rounds
 from training import types
+from training.evaluation import EvaluationPopulations
 from training.agents.ppo import train as ppo_train
 from training.agents.ppo import networks as ppo_networks
 from training.agents.ppo_lag import losses as ppo_lag_losses
@@ -88,7 +89,7 @@ def train(
         init_cost_value_from: str = 'value',
         # per-round host hook and named evaluation distributions (see ppo.train)
         round_hook: Optional[rounds.RoundHook] = None,
-        evaluation_wrap_env_fns: Optional[Mapping[str, Callable[[Any], Any]]] = None,
+        evaluation_populations: Optional[EvaluationPopulations] = None,
 ):
     """PPO-PID Lagrange training."""
     per_step_safety_bound = safety_bound / episode_length if episode_length else safety_bound
@@ -98,7 +99,8 @@ def train(
             return ppo_networks.make_ppo_networks(
                 obs_size, action_size, cost_value_hidden_layer_sizes=(256,) * 5, **kwargs)
 
-    def post_step_fn(training_state: TrainingState, metrics: Metrics) -> Tuple[TrainingState, Metrics]:
+    def post_step_fn(training_state: TrainingState, metrics: Metrics, data: types.Transition) -> Tuple[TrainingState, Metrics]:
+        del data  # the controller reads the batch's mean cost from the loss metrics
         controller: PIDLagrangeState = training_state.aux_state
         avg_cost = jnp.mean(metrics["mean_cost"][-1])
         violation = (avg_cost - per_step_safety_bound).reshape((1,))
@@ -168,4 +170,4 @@ def train(
         init_aux_state_fn=init_aux_state_fn,
         round_hook=round_hook,
         learning_signals_fn=learning_signals_fn,
-        evaluation_wrap_env_fns=evaluation_wrap_env_fns)
+        evaluation_populations=evaluation_populations)

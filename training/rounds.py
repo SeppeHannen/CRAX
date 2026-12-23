@@ -3,7 +3,7 @@
 The problem this solves. A context distribution has two halves that run in two
 places: it *samples* contexts inside the compiled training step, from parameters
 φ that are frozen for the whole call, and it *learns* from the episodes that
-completed — on the host, between calls (``docs/acl/design/training_round.md``).
+completed — on the host, between calls (``docs/archive/design/training_round.md``).
 For the host half to see every round's data and to hand back φ for the next
 round, one compiled call must be exactly one training step (a **round**), and
 the trainer must (a) ship the round's transitions to the host and (b) let
@@ -15,7 +15,7 @@ later curriculum method plugs in the same way.
 
 Next to the recorded state fields the hook receives the round's **learning
 signals**: per-transition quantities the learner derived from the rollout
-before updating (``docs/acl/design/learning_signals.md``). The agent that
+before updating (``docs/archive/design/learning_signals.md``). The agent that
 trains and the hook that teaches are independent plug-ins; what they agree on
 is :class:`Signal`, the vocabulary of signals. The agent declares which it
 *produces* (:class:`LearningSignalsFunction`), the hook declares which it
@@ -26,12 +26,25 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import math
 from typing import Any, Callable, Dict, FrozenSet, Mapping, Protocol, Tuple, runtime_checkable
 
 import jax
 import numpy as np
 
 from crax.envs.base import State
+
+
+def rounds_between_evaluations(num_timesteps: int, num_evals: int, steps_per_round: int) -> int:
+    """The rounds a run trains between two evaluations: the first evaluation is before training,
+    the others are at equal distances, and a run never trains for fewer than ``num_timesteps``."""
+    return math.ceil(num_timesteps / (max(num_evals - 1, 1) * steps_per_round))
+
+
+def rounds_of_run(num_timesteps: int, num_evals: int, steps_per_round: int) -> int:
+    """All rounds of a run. More than ``num_timesteps / steps_per_round`` when that number does not
+    divide equally over the evaluations: the trainer rounds up between every two of them."""
+    return max(num_evals - 1, 1) * rounds_between_evaluations(num_timesteps, num_evals, steps_per_round)
 
 
 class Signal(str, enum.Enum):
@@ -97,8 +110,9 @@ class RoundHook(Protocol):
         produces. Called from a ``jax.debug.callback``; store, do not compute here.
         """
 
-    def on_round_end(self, round_index: int, env_state: State) -> Tuple[State, Dict[str, Any]]:
-        """Host side, after round ``round_index`` finished.
+    def on_round_end(self, round_index: int, aux_state: Any, env_state: State) -> Tuple[State, Dict[str, Any]]:
+        """Host side, after round ``round_index`` finished. ``aux_state`` is what the agent keeps
+        next to its networks (a constrained agent's multipliers), after the round's update.
 
         Return the environment state for the next round (same pytree structure
         and shapes, or the next call recompiles) and metrics to log (scalars or

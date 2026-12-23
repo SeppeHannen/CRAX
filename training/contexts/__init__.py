@@ -18,30 +18,55 @@ Vocabulary (matches the thesis):
 The :class:`ContextualAutoResetWrapper` gives every parallel slot its own
 context and a *fresh* episode (new context, new layout) whenever it terminates.
 
-See ``docs/acl/design/`` for the constraints this design follows.
+See ``docs/archive/design/`` for the constraints this design follows.
 """
 
+from training.contexts.cells import CellSet
 from training.contexts.distribution import ContextDistribution, DistributionParameters
-from training.contexts.distributions import FixedContext, PrioritizedLevelReplay, StagedContexts, UniformDistribution
+from training.contexts.distributions import (
+    AssignedContexts,
+    FixedContext,
+    PrioritizedLevelReplay,
+    PrioritizedLevelReplaySettings,
+    SafeCurriculum,
+    SafeCurriculumSettings,
+    SideBySideDistributions,
+    StagedContexts,
+    UniformDistribution,
+)
 from training.contexts.training_curriculum import training_curriculum_metrics
-from training.contexts.registry import EvaluationRegion, SuiteContexts, registered_environments, suite_contexts
+from training.contexts.protocol import NO_PROTOCOL, TRAINING_REGION, Cell, EvaluationProtocol, HeldOutRegion
+from training.contexts.registry import (
+    HELD_OUT_KINDS_PROTOCOL,
+    SuiteContexts,
+    registered_environments,
+    suite_contexts,
+)
 from training.contexts.episodes import EpisodeTracker
 from training.contexts.rollout import SLOT_INDEX_KEY, TRANSITION_CONTEXT_KEY, CompletedEpisodes, RoundRollout, Transitions
 from training.contexts.statistics import EpisodeStatistic, Fold, MeanAbsolute
 from training.contexts.round_hook import ContextRoundHook
+from training.contexts.constraints import NetworkConstraint
+from training.contexts.learner import CONSTRAINTS, POLICY_CONTEXTS, Learner
+from training.contexts.networks import make_contextual_ppo_networks
+from training.contexts.observation import CONTEXT_OBSERVATION_KEY, SENSORS_KEY, ContextObservationWrapper
 from training.contexts.setup import (
-    DEPLOYMENT_EVALUATION,
+    DEFAULT_LEARNER,
     NO_DISTRIBUTION,
-    OUT_OF_DISTRIBUTION_EVALUATION,
-    UNIFORM_EVALUATION,
+    TRAINING_EVALUATION,
     ContextTrainingSetup,
+    CurriculumSettings,
     Evaluation,
+    arm_label,
     context_training_setup,
     evaluations_for,
     parse_distribution,
+    run_name_fragment,
     spec_label,
+    training_distribution,
 )
-from training.contexts.space import Context, Contexts, ContextSpace, Dimension, box
+from training.contexts.space import Bounds, Context, Contexts, ContextSpace, ContextUnion, Dimension, box, scale_to_bounds, union
+from training.contexts.training_log import TRAINING_LOG_FILE, TrainingLog, TrainingLogRecorder
 from training.contexts.wrapper import (
     CONTEXT_KEY,
     ContextualAutoResetWrapper,
@@ -55,39 +80,65 @@ from training.contexts.wrapper import (
 )
 
 __all__ = [
+    "CONSTRAINTS",
     "CONTEXT_KEY",
-    "DEPLOYMENT_EVALUATION",
+    "CONTEXT_OBSERVATION_KEY",
+    "DEFAULT_LEARNER",
     "Evaluation",
-    "OUT_OF_DISTRIBUTION_EVALUATION",
+    "Learner",
+    "POLICY_CONTEXTS",
+    "NetworkConstraint",
+    "SENSORS_KEY",
+    "ContextObservationWrapper",
+    "TRAINING_EVALUATION",
+    "HELD_OUT_KINDS_PROTOCOL",
+    "NO_PROTOCOL",
+    "TRAINING_REGION",
+    "AssignedContexts",
+    "Cell",
+    "CellSet",
+    "EvaluationProtocol",
+    "HeldOutRegion",
+    "ContextUnion",
+    "union",
     "NO_DISTRIBUTION",
     "SLOT_INDEX_KEY",
     "TRANSITION_CONTEXT_KEY",
-    "UNIFORM_EVALUATION",
     "Context",
     "ContextDistribution",
+    "Bounds",
     "ContextRoundHook",
     "ContextSpace",
     "ContextTrainingSetup",
     "Contexts",
     "ContextualAutoResetWrapper",
     "CompletedEpisodes",
+    "CurriculumSettings",
     "Dimension",
     "EpisodeStatistic",
     "EpisodeTracker",
-    "EvaluationRegion",
     "FixedContext",
     "Fold",
     "DistributionParameters",
     "MeanAbsolute",
     "PrioritizedLevelReplay",
+    "PrioritizedLevelReplaySettings",
     "RoundRollout",
+    "SafeCurriculum",
+    "SafeCurriculumSettings",
+    "SideBySideDistributions",
     "StagedContexts",
     "SuiteContexts",
+    "TRAINING_LOG_FILE",
+    "TrainingLog",
+    "TrainingLogRecorder",
     "Transitions",
     "UniformDistribution",
+    "arm_label",
     "attach_parameters",
     "box",
     "context_training_setup",
+    "make_contextual_ppo_networks",
     "current_contexts",
     "current_parameters",
     "evaluations_for",
@@ -95,7 +146,10 @@ __all__ = [
     "make_wrap_env_fn",
     "parse_distribution",
     "training_curriculum_metrics",
+    "training_distribution",
     "registered_environments",
+    "run_name_fragment",
+    "scale_to_bounds",
     "spec_label",
     "suite_contexts",
     "wrap_for_context_evaluation",

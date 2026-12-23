@@ -27,7 +27,7 @@ per-episode feedback (read at ``episode_done`` transitions, alongside
 
 Cost: the reset runs for all slots on every step whether or not any slot is
 done — that is how per-slot conditionals work on a GPU (see
-``docs/acl/design/per_slot_constraints.md``). How expensive that is depends on
+``docs/archive/design/per_slot_constraints.md``). How expensive that is depends on
 the suite's ``reset()``; it is the first thing to measure with
 ``--measure_performance``.
 
@@ -50,18 +50,20 @@ not:
   episode length after its context was drawn, in either regime.
 
 Decision of 2026-10-06; the lockstep run is
-``docs/acl/experiments/2026-10-06_goal_point_staged_vs_uniform.md``.
+``docs/archive/experiments/2026-10-06_goal_point_staged_vs_uniform.md``.
 
 Wrapper order follows Brax exactly, with this class in place of
-``AutoResetWrapper``::
+``AutoResetWrapper`` and one more wrapper outside it::
 
-    AutoReset( Episode( Vmap( env ) ) )   ->   ContextualAutoReset( Episode( Vmap( env ) ) )
+    AutoReset( Episode( Vmap( env ) ) )   ->   ContextObservation( ContextualAutoReset( Episode( Vmap( env ) ) ) )
 
 so the batched ``done`` (including truncation at ``episode_length``) and the
 episode bookkeeping (``episode_metrics``, ``episode_done``) that the trainer and
 PPO-Lagrange read are untouched. The env's ``reset`` is therefore called via
-``jax.vmap`` here, with one key and one context per slot. See
-:func:`wrap_for_context_training`.
+``jax.vmap`` here, with one key and one context per slot. The outermost
+:class:`~training.contexts.observation.ContextObservationWrapper` makes the
+observation ``{"sensors": …, "context": ω}`` so that the learner's networks can
+choose what they read. See :func:`wrap_for_context_training`.
 """
 from __future__ import annotations
 
@@ -70,12 +72,15 @@ from typing import Callable, Optional
 
 import jax
 import jax.numpy as jnp
+import numpy as np
+from crax.envs import UNIFIED_STEP_OUTPUTS
 from crax.envs.base import Env, State, Wrapper
 from crax.envs.wrappers.training import EpisodeWrapper, VmapWrapper
 
 from crax.envs.context import CONTEXT_KEY
 
 from training.contexts.distribution import ContextDistribution, DistributionParameters
+from training.contexts.observation import ContextObservationWrapper
 from training.contexts.rollout import SLOT_INDEX_KEY, TRANSITION_CONTEXT_KEY
 from training.contexts.space import Contexts
 
@@ -175,16 +180,16 @@ class ContextualAutoResetWrapper(Wrapper):
         pipeline_state = jax.tree_util.tree_map(where_done, fresh.pipeline_state, stepped.pipeline_state)
         obs = jax.tree_util.tree_map(where_done, fresh.obs, stepped.obs)
 
-        # Per-episode info the env wrote at reset (its view of the context, e.g.
-        # `velocity_threshold`, plus `cost`, `step_count`, ...) must also switch
-        # to the fresh episode's values where done. Episode bookkeeping owned by
-        # EpisodeWrapper (`steps`, `truncation`, `episode_done`, `episode_metrics`)
-        # is deliberately kept from the stepped state: the trainer reads the
-        # *finished* episode's metrics there, and `steps` is zeroed on the next
-        # step above.
+        # Per-episode state the env wrote at reset (its view of the context, e.g.
+        # `velocity_threshold`, plus layout and `step_count`) must also switch to
+        # the fresh episode's values where done. Outputs of the step just taken —
+        # EpisodeWrapper's bookkeeping (`steps`, `truncation`, `episode_done`,
+        # `episode_metrics`) and UnifiedEnvAdapter's step outputs (`cost`,
+        # `raw_reward`, `shaped_reward`) — are kept from the stepped state so the
+        # trainer reads the finished step's values.
         info = dict(stepped.info)
         for key, fresh_value in fresh.info.items():
-            if key in _EPISODE_BOOKKEEPING or key in _WRAPPER_OWNED:
+            if key in _EPISODE_BOOKKEEPING or key in _WRAPPER_OWNED or key in UNIFIED_STEP_OUTPUTS:
                 continue
             if key in info and _same_structure(fresh_value, info[key]):
                 info[key] = jax.tree_util.tree_map(where_done, fresh_value, info[key])
@@ -279,6 +284,14 @@ def current_contexts(state: State) -> Contexts:
     return state.info[CONTEXT_KEY]
 
 
+def running_contexts_by_slot(state: State) -> np.ndarray:
+    """``[num_slots, D]`` on the host: the context of the episode running in each slot, in the
+    order of the slots' own labels, which is the order of a round's ``Transitions``."""
+    contexts = np.asarray(current_contexts(state))
+    by_slot = np.argsort(np.asarray(state.info[SLOT_INDEX_KEY]).reshape(-1), kind="stable")
+    return contexts.reshape(-1, contexts.shape[-1])[by_slot]
+
+
 def _wrap_with_contexts(
     env: Env,
     distribution: ContextDistribution,
@@ -291,7 +304,8 @@ def _wrap_with_contexts(
         raise NotImplementedError("randomization_fn is not supported with context distributions")
     env = VmapWrapper(env)
     env = EpisodeWrapper(env, episode_length, action_repeat)
-    return ContextualAutoResetWrapper(env, distribution, spread_initial_phase=spread_initial_phase)
+    env = ContextualAutoResetWrapper(env, distribution, spread_initial_phase=spread_initial_phase)
+    return ContextObservationWrapper(env)
 
 
 def wrap_for_context_training(
@@ -304,9 +318,9 @@ def wrap_for_context_training(
     """The **training** stack: per-slot contexts, slots spread over the episode.
 
     Same as ``crax.envs.training.wrap`` with ``ContextualAutoResetWrapper`` in
-    place of ``AutoResetWrapper``::
+    place of ``AutoResetWrapper`` and the context labelled in the observation::
 
-        ContextualAutoResetWrapper(EpisodeWrapper(VmapWrapper(env)))
+        ContextObservationWrapper(ContextualAutoResetWrapper(EpisodeWrapper(VmapWrapper(env))))
 
     ``randomization_fn`` (Brax domain randomisation of the physics `System`) is
     accepted for signature compatibility with ``wrap`` but not supported
@@ -342,5 +356,6 @@ def make_wrap_env_fn(distribution: ContextDistribution) -> Callable[..., Wrapper
 
 
 def make_evaluation_wrap_env_fn(distribution: ContextDistribution) -> Callable[..., Wrapper]:
-    """An evaluation ``wrap_env_fn`` for ``train(evaluation_wrap_env_fns={name: ...})``."""
+    """An evaluation ``wrap_env_fn`` for ``train(evaluation_populations=...)``; the
+    stacks differ in nothing but the distribution and the phase spread."""
     return functools.partial(wrap_for_context_evaluation, distribution=distribution)

@@ -1,5 +1,5 @@
 """The episode review: a local page that lets a reviewer find, watch and compare
-the recorded evaluation episodes of a W&B group (``docs/acl/design/episode_review.md``).
+the recorded evaluation episodes of a W&B group (``docs/archive/design/episode_review.md``).
 
     python -m training.review --group <wandb group>
 

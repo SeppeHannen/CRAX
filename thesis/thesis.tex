@@ -1,0 +1,173 @@
+%
+% TU/e Style Master Thesis template for LaTeX
+%
+% 2021 Created by Marko Boon to new corporate identity,
+% Based on a template by Thijs Nugteren and Joos Buijs.
+%
+% THIS IS THE MAIN FILE (i.e. compile this file, compiling the others directly won't work)
+%
+\documentclass[a4paper,10pt,openany]{book}
+\usepackage{tuethesis2021}
+\usepackage{amsthm}
+\usepackage{mathtools}
+\usepackage{float}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{makecell}
+
+% Citations: \citet{key} when the citation is part of the sentence,
+% \citep{key} when it is not.
+\usepackage[round,authoryear,sort]{natbib}
+
+% Figures drawn in LaTeX
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usetikzlibrary{positioning,calc}
+
+%
+% These commands need to be defined in order to produce a correct and personalized document.
+% You will get error messages if not all these commands are defined.
+% If you don't need a specific command, just leave the argument empty.
+% For example: \docsubtitle{}
+%
+\newcommand{\doctitle}{Analysis of multi-task constrained reinforcement learning formulations under curricula and distribution shift}
+\newcommand{\docsubtitle}{Master's Thesis}
+\newcommand{\me}{Seppe Hannen}
+\newcommand{\version}{Draft}
+\newcommand{\placeMonthYear}{Eindhoven, December 2026}
+\newcommand{\department}{Department of Mathematics and Computer Science}
+\newcommand{\group}{Data Mining Research Group}
+\newcommand{\firstCommitteeMember}{Dr. Thiago Dias Sim{\~a}o} % use all the titles for your committee members!
+\newcommand{\secondCommitteeMember}{Dr. Tristan Tomilin} % usually the daily supervisor
+\newcommand{\thirdCommitteeMember}{Your Third Committee Member} % usually the external member
+
+% ---------------------------------------------------------------------------
+% Theorem-like environments: one shared counter per chapter, so that
+% "Proposition 4.3" is found right after "Definition 4.2".
+% ---------------------------------------------------------------------------
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[chapter]
+\newtheorem{proposition}[definition]{Proposition}
+\newtheorem{lemma}[definition]{Lemma}
+\newtheorem{corollary}[definition]{Corollary}
+\newtheorem{remark}[definition]{Remark}
+\newtheorem{example}[definition]{Example}
+\newtheorem{assumption}[definition]{Assumption}
+\DeclareMathOperator\supp{supp}
+
+\usepackage{etoolbox}
+\usepackage{enumitem}
+
+% Inside every proof: no paragraph indent, a small gap between paragraphs.
+% (This is what lets you write a blank line instead of \newline\newline.)
+\AtBeginEnvironment{proof}{%
+    \setlength{\parindent}{0pt}%
+    \setlength{\parskip}{\medskipamount}%
+}
+
+% A "proofcases" list for case distinctions: indented, with italic labels.
+\newlist{proofcases}{description}{1}
+\setlist[proofcases]{
+    font        = \normalfont\itshape,  % labels in italic, not bold
+    leftmargin  = 2em,                  % indent the text of each case
+    labelindent = 2em,                  % indent the "Case 1." label equally
+}
+
+% Paragraphs: no indent, a small gap between paragraphs, everywhere.
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\medskipamount}
+
+% Captions are one size smaller than the body text.
+\captionsetup{font=small,labelfont=bf}
+
+\usepackage{xcolor}
+\newcommand{\TODO}[1]{\textcolor{red}{[TODO: #1]}}
+
+% ---------------------------------------------------------------------------
+% Notation used throughout. Change a symbol here to change it everywhere.
+% ---------------------------------------------------------------------------
+% The four formulations. To print them in bold, use \textbf{F#1} below.
+\newcommand{\formulation}[1]{F#1}
+\newcommand{\Fzero}{\formulation{0}}
+\newcommand{\Fone}{\formulation{1}}
+\newcommand{\Ftwo}{\formulation{2}}
+\newcommand{\Fthree}{\formulation{3}}
+% Policy classes
+\newcommand{\Pblind}{\Pi_{\mathrm{blind}}}
+\newcommand{\Pcond}{\Pi_{\mathrm{cond}}}
+% Probability and expectation
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\R}{\mathbb{R}}
+% Context space of the experiments
+\newcommand{\drag}{\delta}                       % drag
+\newcommand{\Xtrain}{X_{\mathrm{train}}}         % training contexts
+\newcommand{\Gall}{G}                            % evaluation contexts
+\newcommand{\Gtrain}{G_{\mathrm{train}}}         % evaluation contexts inside the training contexts
+% Positive part
+\newcommand{\pospart}[1]{\left[#1\right]_{+}}
+% Names of the training distributions
+\newcommand{\uniform}{Uniform}
+\newcommand{\plr}{PLR}
+\newcommand{\scg}{SCG}
+
+% The notes for review at the end of the document. Change to \reviewnotesfalse to remove them.
+\newif\ifreviewnotes
+\reviewnotestrue
+
+% Let TeX stretch the spaces of a line a little more before it lets a word stick out into the margin.
+\setlength{\emergencystretch}{2em}
+
+\begin{document}
+% The title page will be inserted automatically, here.
+
+\clearpage
+
+%Sometimes line numbers are nice, uncomment the next line to enable:
+%\linenumbers
+
+\input{chapters/abstract}
+
+\input{chapters/preface}
+
+\tableofcontents
+
+\listoffigures
+
+\listoftables
+
+\mainmatter
+
+\input{chapters/introduction}
+
+\input{chapters/related_work}
+
+\input{chapters/theoretical_background}
+
+\input{chapters/problem_formulation_and_analysis}
+
+\input{chapters/empirical_analysis}
+
+\input{chapters/conclusions}
+
+\input{chapters/future_work}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\clearpage\phantomsection
+\addcontentsline{toc}{chapter}{Appendix}
+
+\input{appendices/proofs}
+
+\input{appendices/implementation}
+
+\input{appendices/protocol}
+
+% Notes for the author. They are not part of the thesis: \reviewnotesfalse removes them.
+\ifreviewnotes
+    \input{appendices/review_notes}
+\fi
+
+\end{document}

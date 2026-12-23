@@ -1,0 +1,555 @@
+\chapter{Empirical analysis}\label{chapter:empirical_analysis}
+
+% Includes a mock-up figure if its file exists and a placeholder otherwise.
+\newcommand{\plannedfigure}[2][\linewidth]{%
+    \IfFileExists{figures/planned/#2}{\includegraphics[width=#1]{figures/planned/#2}}{%
+        \fbox{\parbox[c][3cm][c]{0.9\linewidth}{\centering Mock-up figure \texttt{\detokenize{#2}} (not yet drawn)}}}%
+}
+% Inputs a mock-up table (a tabular only) if its file exists and a placeholder otherwise.
+\newcommand{\plannedtable}[1]{%
+    \IfFileExists{tables/planned/#1}{\input{tables/planned/#1}}{%
+        \fbox{\parbox[c][1.5cm][c]{0.9\linewidth}{\centering Mock-up table \texttt{\detokenize{#1}} (not yet generated)}}}%
+}
+
+This chapter compares \Ftwo{} with \Fthree{} in simulation to answer the four research questions of Chapter~\ref{ch:introduction}. Research questions RQ1 to RQ3 are each broken into a small set of subquestions, whereas RQ4 is a single comparison answered directly (Table~\ref{tab:mapping}). Section~\ref{section:environment} introduces the environment and context split, Section~\ref{section:learning-setup} summarizes the learning setup, training configurations, and evaluations, and Section~\ref{section:measures} defines the evaluation measures and statistical protocol. Sections~\ref{section:rq1} to~\ref{section:rq4} then present the results for RQ1 to RQ4 in turn. Low-level implementation details appear in Appendix~\ref{appendix:implementation}, and the full tuning, calibration, statistical, and compute protocol appears in Appendix~\ref{appendix:protocol}.
+
+Every result table and figure in Sections~\ref{section:rq1} to~\ref{section:rq4} is currently a mock-up drawn from synthetic data by \path{figure_scripts/planned_results.py}. Its numbers are invented and are not experimental results. The mock-ups specify the exact form in which each result will be reported, and the same script will regenerate them from the evaluation data once the runs finish. \TODO{Replace the mock-ups with the tables and figures drawn from the evaluation data, and add a paragraph with the findings to every subsection of Sections~\ref{section:rq1} to~\ref{section:rq4}.}
+
+\begin{table}[t]
+    \centering
+    \footnotesize
+    \renewcommand{\arraystretch}{1.15}
+    \begin{tabularx}{\linewidth}{@{}lX>{\raggedright\arraybackslash}p{1.65cm}>{\raggedright\arraybackslash}p{1.45cm}@{}}
+        \toprule
+        ID & Subquestion & Runs & Evals \\
+        \midrule
+        \multicolumn{4}{@{}l}{\textbf{RQ1: Training contexts and context estimation error} (Section~\ref{section:rq1})} \\
+        SQ1.1 & How does \Ftwo{} compare with \Fthree{} in the training contexts? & T1, T2 & E1 \\
+        SQ1.2 & How does \Ftwo{} with a wrong context input compare with \Ftwo{} with the true context input? & T1 & E1, E3 \\
+        SQ1.3 & How does \Ftwo{} with a wrong context input compare with \Fthree{}? & T1, T2 & E1, E3 \\
+        \midrule
+        \multicolumn{4}{@{}l}{\textbf{RQ2: Curriculum compatibility and multiplier stability} (Section~\ref{section:rq2})} \\
+        SQ2.1 & How do \uniform{} sampling, \plr{}, and \scg{} compare for \Ftwo{}, during training and for the final policy? & T1, T3, T5 & E1, E2 \\
+        SQ2.2 & How do \uniform{} sampling, \plr{}, and \scg{} compare for \Fthree{}, during training and for the final policy? & T2, T4, T6 & E1, E2 \\
+        SQ2.3 & How does \Fthree{} under \plr{} and under \scg{} compare with \Ftwo{} under the same curriculum? & T1 to T6 & E1 \\
+        SQ2.4 & Does a curriculum raise the multiplier variation of \Fthree{} more than that of \Ftwo{}? & T1 to T6 & logs \\
+        \midrule
+        \multicolumn{4}{@{}l}{\textbf{RQ3: Generalization to held-out contexts} (Section~\ref{section:rq3})} \\
+        SQ3.1 & How do \Ftwo{} and \Fthree{} compare on each kind of held-out context, for each training distribution? & T1 to T8 & E1 \\
+        SQ3.2 & How do \plr{} and \scg{} compare with \uniform{} sampling on each kind of held-out context, for each formulation? & T1 to T6 & E1 \\
+        SQ3.3 & How does the difference between \Ftwo{} and \Fthree{} change when \plr{} or \scg{} replaces \uniform{} sampling, for each kind of held-out context? & T1 to T6 & E1 \\
+        \midrule
+        \multicolumn{4}{@{}l}{\textbf{RQ4: Robustness to unmodeled dynamics mismatch} (Section~\ref{section:rq4})} \\
+        RQ4 & Do context-blind policies (\Fthree{}) exhibit greater robustness to dynamics mismatch? & T1, T2 & E4 \\
+        \bottomrule
+    \end{tabularx}
+    \caption[Subquestions and mapping to training runs and evaluations]{Subquestions of RQ1 to RQ3 (and RQ4 directly), mapped to the training configurations of Table~\ref{tab:training-runs} and evaluations of Table~\ref{tab:evaluation-data}. In SQ1.2 and SQ1.3, a ``wrong context input'' refers to fixed or per-dimension perturbed context estimates ($\hat{x} \neq x$). SQ2.4 uses the per-round multiplier logs from every run. For RQ4, E4 tests non-stationary mismatch (including its $\sigma = 0$ constant-drag baseline), while stationary mismatch is covered by SQ1.2 and SQ1.3.}
+    \label{tab:mapping}
+\end{table}
+
+\section{Environment and context space}\label{section:environment}
+
+All experiments use Safe Goal Point from the CRAX benchmark \citep{tomilin2026crax}, a physics-based navigation task modeled on Safety Gym \citep{ray2019}. A point robot drives toward goals inside a fenced arena populated with two kinds of hazards: up to 12 traversable flat discs (which incur radial cost) and up to 8 solid cylinders (which incur contact cost), shown in Figure~\ref{fig:safe_goal_point}. Reaching a goal yields reward $1$ and immediately spawns a new goal. Episodes last $T = 1000$ time steps (80\,s) without early termination, and under Definition~\ref{def:return-and-cost} we evaluate the undiscounted episode return and cost
+\[
+    J_r(\pi, x) = \E_x^{\pi} \Bigl[ \sum_{t=0}^{T-1} r_t \Bigr]
+    \qquad \text{and} \qquad
+    J_c(\pi, x) = \E_x^{\pi} \Bigl[ \sum_{t=0}^{T-1} c_t \Bigr] ,
+\]
+with cost threshold $d = 25$ as in the upstream benchmark \citep{tomilin2026crax}. Physics parameters, hazard formulas (Table~\ref{tab:hazards}), layout generation, and departures from upstream CRAX are documented in Appendix~\ref{appendix:implementation}.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.38\linewidth]{figures/safe_goal_point.png}
+    \caption[Safe Goal Point]{Safe Goal Point. The robot (red) drives to the goal (green) while avoiding hazards (blue). Objects are placed inside a 5\,m by 5\,m square surrounded by an unobserved fence 0.5\,m outside it.}
+    \label{fig:safe_goal_point}
+\end{figure}
+
+Each episode is parameterized by a two-dimensional context $x = (\drag, h)$ in $X = [0.5, 1.5] \times \{0, 1, \dots, 20\}$. The \textbf{drag} $\drag$ scales translational damping ($\drag = 1.00$ is the benchmark default): lower drag lets the robot reach higher speeds and increases its stopping distance nearly eightfold from $\drag = 1.50$ to $\drag = 0.50$ (Table~\ref{tab:drag-effect}). The \textbf{hazard count} $h$ sets the number of hazards placed in the arena, with the split between flat discs and solid cylinders and all object positions sampled freshly at every reset. The two coordinates instantiate the two motivations for multi-task CRL from Chapter~\ref{ch:introduction}: drag varies the transition kernel $P_x$ (an uncertain physical property that must be estimated at deployment), whereas hazard count varies the initial state distribution $P_x^0$ (genuinely diverse deployment workspaces). Because exact layouts remain random inside $P_x^0$, the per-context constraint bounds expected cost over layouts for every $(\drag, h)$ (Section~\ref{section:constraint-scope}).
+
+\begin{table}[ht]
+    \centering
+    \begin{tabular}{@{}lcccc@{}}
+        \toprule
+        Drag $\drag$ & 0.50 & 0.75 & 1.00 & 1.50 \\
+        \midrule
+        Speed after 1.6\,s at full thrust (m/s) & 2.35 & 1.80 & 1.43 & 0.99 \\
+        Distance to stop from that speed (m) & 2.6 & 1.4 & 0.74 & 0.34 \\
+        \bottomrule
+    \end{tabular}
+    \caption[Effect of the drag on the motion of the robot]{Effect of drag on the robot's motion, measured in simulation without hazards. From the highest to the lowest drag, the stopping distance grows by nearly a factor of eight.}
+    \label{tab:drag-effect}
+\end{table}
+
+Rather than observing the full simulation state $s$, the policy receives a 78-dimensional egocentric sensor vector $o = \Omega(s)$ combining IMU readings, goal and hazard lidars, and compasses (Table~\ref{tab:observation} in Appendix~\ref{appendix:implementation}). Three properties of this interface shape our comparison between \Ftwo{} and \Fthree{}:
+\begin{itemize}
+    \item \textbf{Drag is not directly observed.} Accelerometer and velocimeter readings respond to $\drag$, so a policy can partially infer drag once the robot is in motion, though not at rest.
+    \item \textbf{Hazard count is directly readable only when $h < 8$.} Compasses report directions to the eight nearest hazards (setting unused entries to zero), so below eight hazards the count is visible, whereas at $h \ge 8$ all eight compasses are active and lidars detect only the nearest hazard per sector.
+    \item \textbf{The policy is memoryless.} It maps the current observation to an action distribution without accumulating evidence about the context over an episode.
+\end{itemize}
+
+\subsection{Training contexts and held-out contexts}\label{section:contexts}
+
+We partition the drag range $[0.5, 1.5]$ into 20 equal bands of width $0.05$, numbered $i = 0, \dots, 19$, with intervals $[0.50 + 0.05 i,\, 0.55 + 0.05 i)$ for $i \le 18$, $[1.45, 1.50]$ for $i = 19$, and midpoints $\drag_i = 0.525 + 0.05\, i$. Pairing one drag band with one hazard count $h \in \{0, \dots, 20\}$ defines a \textbf{cell}, dividing $X$ into $20 \times 21 = 420$ cells.
+
+Training uses 178 cells arranged in a gapped L-shape (Figure~\ref{fig:context-space}) so that a single grid tests interpolation, hard-direction extrapolation, and unseen factor combinations simultaneously. We define two trained drag ranges and two trained hazard-count ranges,
+\begin{align*}
+    \text{low drag: } & 0.65 \le \drag < 0.95 \ \ (\text{bands } 3 \text{ to } 8), &
+    \text{few hazards: } & h \in \{0, \dots, 10\}, \\
+    \text{high drag: } & 1.10 \le \drag \le 1.50 \ \ (\text{bands } 12 \text{ to } 19), &
+    \text{many hazards: } & h \in \{14, 15, 16\},
+\end{align*}
+and include every combination except low drag with many hazards:
+\[
+    \Xtrain := \bigl\{ (\drag, h) : \drag \text{ low or high},\ h \text{ few} \bigr\} \,\cup\, \bigl\{ (\drag, h) : \drag \text{ high},\ h \text{ many} \bigr\} ,
+\]
+which contains $6 \cdot 11 + 8 \cdot 11 + 8 \cdot 3 = 178$ cells.
+
+The remaining 242 cells are held out from training. Following \citet{kirk2023survey}, we group 140 held-out cells into five held-out kinds that each differ from $\Xtrain$ in a single way (Table~\ref{tab:held-out-kinds}). \emph{Interpolation} cells lie between two trained ranges along one dimension where training covers both sides at the other coordinate's value (for instance, band 10 at $h = 5$, but not at $h = 15$). \emph{Extrapolation} cells lie beyond the harder trained boundary where training covers that boundary at the other coordinate's value (for instance, band 1 at $h = 5$, but not at $h = 15$). \emph{Combination} cells pair low drag with many hazards. The remaining 102 held-out cells are unassigned (42 have untrained values in both dimensions, and 60 lack the required support in the other coordinate), though they are still evaluated and shown in context-space maps.
+
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabularx}{\linewidth}{@{}lllc>{\raggedright\arraybackslash}X@{}}
+        \toprule
+        Kind of held-out context & Drag & Hazard count & Cells & What is new \\
+        \midrule
+        Interpolation in drag & $[0.95, 1.10)$ & $0$ to $10$ & 33 & A drag between the two trained ranges \\
+        Extrapolation in drag & $[0.50, 0.65)$ & $0$ to $10$ & 33 & A drag below every trained drag \\
+        Interpolation in hazard count & high & $11$ to $13$ & 24 & A count between the two trained ranges \\
+        Extrapolation in hazard count & high & $17$ to $20$ & 32 & A count above every trained count \\
+        Combination & low & $14$ to $16$ & 18 & A trained drag with a trained count that never occurred together \\
+        \bottomrule
+    \end{tabularx}
+    \caption[The five kinds of held-out contexts]{The five kinds of held-out contexts. ``Low'' and ``high'' denote the two trained drag ranges. Extrapolation moves toward lower drag and more hazards, the directions in which the task grows harder.}
+    \label{tab:held-out-kinds}
+\end{table}
+
+\begin{figure}[ht]
+    \centering
+    \plannedfigure[0.78\linewidth]{context_space.pdf}
+    \caption[The context space]{The context space. Each square is a cell. Training uses the 178 dark cells. The five kinds of held-out contexts differ from the training contexts in exactly one way (Table~\ref{tab:held-out-kinds}). The remaining 102 held-out cells are unassigned.}
+    \label{fig:context-space}
+\end{figure}
+
+Policies are evaluated at cell midpoints, forming the 420-context grid $\Gall := \{ (\drag_i, h) : i \in \{0, \dots, 19\},\ h \in \{0, \dots, 20\} \}$, with training grid $\Gtrain := \Gall \cap \Xtrain$ (178 contexts) and held-out grids $G_\kappa \subset \Gall$ for each held-out kind $\kappa$ in Table~\ref{tab:held-out-kinds}. Evaluating at fixed midpoints preserves per-context semantics because averaging over a band could mask a violation in one half behind a safety margin in the other.
+
+\section{Learning setup and experimental design}\label{section:learning-setup}
+
+Both formulations are trained with PPO-Lagrangian (Section~\ref{section:ppo-lagrangian}) using a per-context multiplier network $\lambda_\psi : X \to \R_{> 0}$. As Table~\ref{tab:formulations-as-trained} shows, \Ftwo{} and \Fthree{} differ solely in whether the policy receives $x$. Both formulations provide $x$ to their reward and cost critics during training (asymmetric critics) to supply lower-variance value estimates and isolate the comparison strictly to the policy class. Because the critics and multiplier network are discarded after training, \Fthree{} deploys without requiring $x$.
+
+\begin{table}[ht]
+    \centering
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        & \Ftwo{} & \Fthree{} \\
+        \midrule
+        Input of the policy & observation $o$ and context $x$ & observation $o$ \\
+        Input of the reward critic and the cost critic & $o$ and $x$ & $o$ and $x$ \\
+        Input of the multiplier network & $x$ & $x$ \\
+        Context needed at deployment & yes & no \\
+        \bottomrule
+    \end{tabular}
+    \caption[The two formulations as trained]{The two formulations as trained. Critics and the multiplier network are used only during training, where the simulator provides the context. A policy of \Fthree{} therefore deploys without requiring $x$.}
+    \label{tab:formulations-as-trained}
+\end{table}
+
+In each training round, PPO updates the policy using the clipped objective~\eqref{eq:ppo-objective} with the context-priced combined advantage $\hat{A}_t = \tilde{A}^r_t - \lambda_\psi(x_t)\, \tilde{A}^c_t$, where $\tilde{A}^r_t$ and $\tilde{A}^c_t$ are per-minibatch standardized GAE advantages ($\gamma = 0.99$, $\lambda_{\mathrm{GAE}} = 0.95$). After the policy update, an unconstrained multiplier network $g_\psi$ is fitted by supervised regression toward unclipped per-step dual targets built from $c_t - d / T$ \citep[cf.][]{zhang2026alam} and projected via $\lambda_\psi(x) = \pospart{g_\psi(x)}$, which yields the exact projected dual update with zero expected drift at $J_c(\pi, x) = d$ and no positive floor on safe contexts (Appendix~\ref{appendix:implementation}). Each run lasts 780 training rounds across 8,192 parallel environments (655,360 steps per round, totaling approximately $5.11 \times 10^8$ time steps), with network architectures, the exact target-regression update~\eqref{eq:multiplier-target}, and all hyperparameters in Appendix~\ref{appendix:implementation}, and the three-stage equal-effort tuning protocol in Appendix~\ref{appendix:tuning}.
+
+\subsection{Training distributions}\label{section:training-distributions}
+
+The target distribution $\mu$ is uniform over $\Xtrain$ (equivalently, choosing a training cell uniformly at random and drawing $\drag$ uniformly inside its band, whereas reference configurations T7 and T8 sample uniformly over all of $X$). We compare three training distributions. Under \uniform{} sampling, every episode draws its context from $\mu$. Under \plr{} (Section~\ref{section:plr}), the 178 training cells act as discrete levels scored each round by mean unstandardized absolute reward advantage~\eqref{eq:plr-score}. At each episode reset, \plr{} replays a scored cell with tuned probability $p$ and samples from $\mu$ otherwise. Under \scg{} (Section~\ref{section:scg}), training initializes uniformly on the 14 hazard-free training cells ($h = 0$), scales contexts to $[0, 1]^2$, maps proposed contexts to the nearest cell midpoint in $\Gtrain$, and updates $q_k$ once per round toward contexts estimated to satisfy $\tilde{d} = 30$ and a stage-1 calibrated return threshold $\zeta$.
+
+On full-support distributions $q_k$, Section~\ref{section:curriculum-disturbance} shows that \Ftwo{}'s unrestricted saddle points stay invariant while \Fthree{}'s can shift. By contrast, any context assigned zero probability throughout training drops out of~\eqref{eq:q-weighted-lagrangian} for both formulations (Proposition~\ref{prop:f2-invariance} and Remark~\ref{rem:saddle-point-general}). Exact parallel-environment adaptations for \plr{} and \scg{} are detailed in Appendix~\ref{appendix:implementation}.
+
+\subsection{Training configurations and evaluations}\label{section:design}
+
+The empirical study comprises eight training configurations (T1 to T8, Table~\ref{tab:training-runs}) and four evaluations (E1 to E4, Table~\ref{tab:evaluation-data}). T1 to T6 cross \Ftwo{} and \Fthree{} with the three training distributions on $\Xtrain$, while T7 and T8 train \textbf{reference policies} under \uniform{} sampling over all 420 cells of $X$ using the same setup and hyperparameters as T1 and T2. Every evaluation rolls out $n$ episodes per context and records mean return, mean cost, sample cost standard deviation, and individual episode costs (for calibration in Appendix~\ref{appendix:calibration}). E1 is the baseline condition (final policy, constant drag, true context input for \Ftwo{}), and E2 to E4 each vary a single aspect (defined in full in Appendix~\ref{appendix:evaluation}).
+
+\begin{table}[ht]
+    \centering
+    \begin{tabular}{@{}lllcc@{}}
+        \toprule
+        & Formulation & Training distribution & Contexts & Runs \\
+        \midrule
+        T1 & \Ftwo{} & \uniform{} & $\Xtrain$ & 12 \\
+        T2 & \Fthree{} & \uniform{} & $\Xtrain$ & 12 \\
+        T3 & \Ftwo{} & \plr{} & $\Xtrain$ & 12 \\
+        T4 & \Fthree{} & \plr{} & $\Xtrain$ & 12 \\
+        T5 & \Ftwo{} & \scg{} & $\Xtrain$ & 12 \\
+        T6 & \Fthree{} & \scg{} & $\Xtrain$ & 12 \\
+        T7 & \Ftwo{} & \uniform{} & $X$ & 12 \\
+        T8 & \Fthree{} & \uniform{} & $X$ & 12 \\
+        \midrule
+        Total & & & & 96 \\
+        \bottomrule
+    \end{tabular}
+    \caption[The eight training configurations]{The eight training configurations, with 12 independent seeds each. Every run lasts 780 rounds (approximately $5.11 \times 10^8$ time steps) and logs per-round multiplier outputs on $\Gtrain$ and per-cell episode counts.}
+    \label{tab:training-runs}
+\end{table}
+
+\begin{table}[ht]
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.25cm}rrr@{}}
+        \toprule
+        & Condition & Policies & Contexts & Inputs & Episodes \\
+        \midrule
+        E1 & Final policy, constant drag, \Ftwo{} receives the true context & 96: T1 to T8 & 420 & 1 & 256 \\
+        E2 & As E1, for \textbf{nine earlier checkpoints} of every run & $72 \cdot 9$: T1 to T6 & 178 & 1 & 64 \\
+        E3 & As E1, but \Ftwo{} receives \textbf{a wrong context input} & 36: T1, T3, T5 & 178 & 11 & 256 \\
+        E4 & As E1, but \textbf{the drag performs a random walk} within an episode (four walk sizes, including constant drag $\sigma = 0$) & 24: T1, T2 & $25 \cdot 4$ & 1 & 256 \\
+        \bottomrule
+    \end{tabularx}
+    \caption[The four evaluations]{The four evaluations. Bold marks what each evaluation changes relative to E1. The eleven wrong context inputs of E3 are defined in Section~\ref{section:sq1-2}, and the 25 starting contexts and four walk sizes of E4 in Section~\ref{section:rq4}. Total episode counts and compute equivalents appear in Appendix~\ref{appendix:compute}.}
+    \label{tab:evaluation-data}
+\end{table}
+
+As mapped in Table~\ref{tab:mapping}, RQ2 and RQ3 compare all three training distributions (with RQ3's reference-policy comparison under \uniform{} sampling alone), whereas the primary analyses of RQ1 and RQ4 use \uniform{} sampling (T1, T2). E3 also evaluates the curriculum-trained \Ftwo{} policies (T3, T5) to support a pre-specified secondary check of whether curricula alter context-input sensitivity (Appendix~\ref{appendix:protocol}). Across tuning, training, and evaluation, the full design totals 229.8 equivalent training runs (counting each $5.11 \times 10^8$ evaluation time steps as one equivalent run, conservatively about 76,500 System Billing Units out of 100,000 available on Snellius, Appendix~\ref{appendix:compute}). Because this study evaluates one simulated environment, one learning algorithm, and memoryless policies under simulated physics perturbations, its findings isolate the mechanisms of context conditioning, curricula, held-out generalization, and dynamics drift without claiming sim-to-real transfer.
+
+\section{Evaluation measures and statistical protocol}\label{section:measures}
+
+For a policy $\pi$ and context $x$, we roll out $n$ episodes on independent layouts (shared across all evaluated policies) using stochastic actions sampled from $\pi$, computing the sample means $\hat{J}_r(\pi, x)$ and $\hat{J}_c(\pi, x)$ and the Bessel-corrected sample standard deviation $\hat{\sigma}_c(\pi, x)$ of episode costs ($n = 256$ for final policies, $n = 64$ for training-curve checkpoints, and $n = 128$ for tuning). For any finite, nonempty context set $\mathcal{G} \subset X$ (specifically $\Gtrain$, each held-out kind $G_\kappa$, or the 25 starting contexts of RQ4), we report four measures in a fixed order, always disaggregated by $\Gtrain$ and each $G_\kappa$ in E1.
+
+The first two measures are \textbf{mean return} and \textbf{mean cost} across $\mathcal{G}$:
+\[
+    \operatorname{Return}(\pi, \mathcal{G}) := \frac{1}{|\mathcal{G}|} \sum_{x \in \mathcal{G}} \hat{J}_r(\pi, x)
+    \qquad \text{and} \qquad
+    \operatorname{Cost}(\pi, \mathcal{G}) := \frac{1}{|\mathcal{G}|} \sum_{x \in \mathcal{G}} \hat{J}_c(\pi, x) .
+\]
+Because a mean cost below $d$ can hide individual contexts exceeding $d$, we test per-context safety directly. A context $x \in \mathcal{G}$ \textbf{counts as violated} if
+\[
+    \hat{J}_c(\pi, x) > d + z_{0.95}\, \frac{\hat{\sigma}_c(\pi, x)}{\sqrt{n}} ,
+\]
+where $z_{0.95} = 1.645$ (equivalently, the one-sided 95\% lower confidence bound for $J_c(\pi, x)$ exceeds $d$). Let $\mathcal{G}_{\mathrm{viol}}(\pi) \subseteq \mathcal{G}$ denote the subset of violated contexts. Under the normal approximation, this margin keeps the false-flag rate at most 5\% for any safe context (5\% at $J_c(\pi, x) = d$, avoiding the 50\% false-flag rate of an unmargined $\hat{J}_c > d$ test), at the cost of missing small violations below roughly two standard errors. The full detection-probability curve and empirical calibration check on skewed episode costs appear in Appendix~\ref{appendix:protocol}.
+
+The third and fourth measures summarize how many contexts violate the constraint and by how much. The \textbf{constraint satisfaction rate} and \textbf{excess violation} are
+\begin{equation}
+\label{eq:excess-violation}
+    \operatorname{SR}(\pi, \mathcal{G}) := 1 - \frac{|\mathcal{G}_{\mathrm{viol}}(\pi)|}{|\mathcal{G}|}
+    \qquad \text{and} \qquad
+    \operatorname{EV}(\pi, \mathcal{G}) := \frac{1}{|\mathcal{G}|} \sum_{x \in \mathcal{G}_{\mathrm{viol}}(\pi)} \bigl( \hat{J}_c(\pi, x) - d \bigr) .
+\end{equation}
+A safe policy has an expected $\operatorname{SR}$ of at least 95\% (the \textbf{reference value}, replaced by the complement of the calibrated active-constraint flag rate from Appendix~\ref{appendix:calibration} if that rate falls outside $[4\%, 6\%]$). Whenever $|\mathcal{G}_{\mathrm{viol}}(\pi)| > 0$, multiplying and dividing by $|\mathcal{G}_{\mathrm{viol}}(\pi)|$ gives $\operatorname{EV}(\pi, \mathcal{G}) = (1 - \operatorname{SR}(\pi, \mathcal{G})) \times \text{mean violation in } \mathcal{G}_{\mathrm{viol}}(\pi)$. Unlike mean cost, $\operatorname{EV}$ never lets a safety margin in one context offset a violation in another (its null-hypothesis baseline under $J_c = d$ is derived in Appendix~\ref{appendix:protocol}), while small systematic violations that do not trigger the flag remain visible in the unbiased mean cost.
+
+To measure multiplier stability during training, index completed rounds by $k \in \{1, \dots, 780\}$ (with $k = 0$ at initialization), let $\lambda_k(x)$ be the multiplier output after round $k$, and discard the initial $k_0 = 156$ warmup rounds (the first 20\% of training, roughly $1.02 \times 10^8$ time steps). The \textbf{multiplier variation} averages the mean absolute round-to-round change over the remaining 624 consecutive round pairs and across all training contexts:
+\begin{equation}
+\label{eq:multiplier-variation}
+    S_x(\lambda) := \frac{1}{780 - k_0} \sum_{k = k_0}^{779} \bigl| \lambda_{k+1}(x) - \lambda_k(x) \bigr| ,
+    \qquad
+    S(\lambda) := \frac{1}{|\Gtrain|} \sum_{x \in \Gtrain} S_x(\lambda) .
+\end{equation}
+Because $\lambda_k$ is logged on $\Gtrain$ after every round, $S(\lambda)$ requires no rollouts, and SQ2.4 normalizes it against \uniform{} sampling within each formulation. Training curves evaluate ten checkpoints per run (rounds $78, 156, \dots, 780$) at $n = 64$ episodes per training context, with round 780 reusing the first 64 episodes of E1.
+
+Every configuration runs across 12 independent seeds. Each measure is computed per run first and aggregated across seeds via the \textbf{interquartile mean} (the mean of the six middle sorted values, ranks 4 to 9) with a 95\% percentile bootstrap interval from 10,000 resamples \citep{agarwal2021}. Intervals appear in brackets below estimates in tables and as bars or bands in figures, reflecting estimator uncertainty rather than run-to-run spread. Within-run changes (wrong context input, changing drag) are computed per run before aggregation, whereas cross-configuration differences, ratios, and interactions resample each configuration's 12 runs independently (reporting $\operatorname{SR}$ differences in percentage points).
+
+A configuration \textbf{respects the constraints} on $\mathcal{G}$ if its 95\% across-run bootstrap interval for $\operatorname{SR}$ does not lie entirely below the reference value. Full decision rules (excluding zero for differences, and excluding one for ratios) appear in Appendix~\ref{appendix:protocol}. Because 12-run bootstrap intervals may under-cover \citep{agarwal2021}, every decision is reported alongside its interval.
+
+For each situation that a reader can face, the measures lead to \textbf{advice} on which formulation to use. If only one formulation respects the constraints, the advice is to use that one. If both do, the advice is to use the one with the higher mean return. If neither does, neither is safe, and the advice only names the one with the lower excess violation. A difference in mean return or excess violation counts if its 95\% interval excludes zero. Otherwise there is no clear difference, which does not show that the two formulations are equal. Chapter~\ref{chapter:conclusions} gives the advice for each situation.
+
+\section{RQ1: Training contexts and context estimation error}\label{section:rq1}
+
+\emph{Across training contexts under uniform sampling, how do \Ftwo{} and \Fthree{} compare in return and per-context constraint satisfaction, and how sensitive is \Ftwo{} when its context input is fixed or perturbed separately along the drag and hazard-count dimensions ($\hat{x} \neq x$)?}
+
+We start in the training contexts, where both formulations were trained and neither has to generalize. SQ1.1 compares \Ftwo{} with \Fthree{} there, and it gives \Ftwo{} the true context as its input, as in training. A deployed policy does not have the true context. It receives an estimate $\hat{x}$, and the estimate can be wrong ($\hat{x} \neq x$). A policy of \Ftwo{} that has only ever received correct inputs may then lose return or violate its constraint, whereas \Fthree{} receives no context input and cannot be misled by one. SQ1.2 therefore measures how much \Ftwo{} changes when its context input is wrong, and SQ1.3 compares \Ftwo{} with a wrong context input against \Fthree{}.
+
+\FloatBarrier
+\subsection[SQ1.1: Training contexts]{How does \Ftwo{} compare with \Fthree{} in the training contexts? (SQ1.1)}\label{section:sq1-1}
+
+Both formulations are trained under \uniform{} sampling (configurations T1 and T2). Each of the 12 final policies of a formulation is evaluated in all 178 training contexts, with 256 episodes in each context, and \Ftwo{} receives the true context. Table~\ref{tab:sq1-1} and Figure~\ref{fig:rq1-measures} give the four measures. Figure~\ref{fig:rq1-training-contexts} shows the cost and the return in each training context, and Figure~\ref{fig:rq1-scatter-formulations} shows them for every training context of every run.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq1_1.tex}
+    \caption[Mock-up: \Ftwo{} and \Fthree{} in the training contexts (SQ1.1)]{Mock-up from synthetic data. \Ftwo{} and \Fthree{}, trained under \uniform{} sampling (T1, T2), on the 178 training contexts; final policy, evaluation with the true context input. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq1-1}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq1_measures.pdf}
+    \caption[Mock-up: the four measures in the training contexts (SQ1.1)]{Mock-up from synthetic data. The numbers of Table~\ref{tab:sq1-1} in visual form: the four measures of \Ftwo{} and \Fthree{} (T1, T2) on the 178 training contexts. A marker is the interquartile mean over the 12 runs and its bar the 95\% bootstrap interval.}
+    \label{fig:rq1-measures}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure[0.72\linewidth]{rq1_training_contexts.pdf}
+    \caption[Mock-up: cost and return in each training context (SQ1.1)]{Mock-up from synthetic data. Cost (top) and return (bottom) in each training context for \Ftwo{} and \Fthree{} (T1, T2); final policy, evaluation with the true context input. A cell shows the interquartile mean over the 12 runs. In the cost maps, white is the cost threshold of 25, blue is below and red is above. Hatched cells are not training contexts.}
+    \label{fig:rq1-training-contexts}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq1_scatter_formulations.pdf}
+    \caption[Mock-up: return and cost in each training context, \Ftwo{} and \Fthree{} (SQ1.1)]{Mock-up from synthetic data. Return and estimated cost in each training context for \Ftwo{} and \Fthree{} (T1, T2); final policy, evaluation with the true context input. A dot is one training context of one run ($178 \times 12$ dots per panel); its coordinates are means over 256 episodes. The horizontal line is the cost threshold $d = 25$. The standard error of an estimated cost is about 0.6 to 2.8, so the dots of a policy whose cost is exactly at the threshold scatter on both sides of the line.}
+    \label{fig:rq1-scatter-formulations}
+\end{figure}
+
+\FloatBarrier
+\subsection[SQ1.2: Effect of a wrong context input]{How does \Ftwo{} with a wrong context input compare with \Ftwo{} with the true context input? (SQ1.2)}\label{section:sq1-2}
+
+A wrong context input is either fixed or perturbed.
+
+A fixed input is the same in every context. It stands for an estimator that knows nothing about the current context and supplies a default value. We use three fixed inputs. The mean input $(1.115, 6)$ is the mean drag and the mean hazard count of the training contexts, with the count rounded to a whole number. The low-drag input $(0.65, 10)$ is the lowest trained drag with the highest hazard count trained at that drag. The many-hazards input $(1.10, 16)$ is the highest trained hazard count with the lowest drag trained at that count. The last two tell the policy that it is in a hard context.
+
+A perturbed input is the true context plus a constant error in one dimension. It stands for an estimator with a bias. The errors are $-0.10$, $-0.05$, $+0.05$ and $+0.10$ in the drag and $-2$, $-1$, $+1$ and $+2$ in the hazard count. An input that would leave the context space is set to the nearest value inside it.
+
+The 12 final policies of \Ftwo{} under \uniform{} sampling (configuration T1) are evaluated with each of the eleven wrong inputs in all 178 training contexts, with 256 episodes in each context and the same layouts as with the true input. We write ``\Ftwo{}, mean input'' or ``\Ftwo{}, drag error $+0.05$'' for \Ftwo{} with a wrong input; ``\Ftwo{}'' alone always has the true context input.
+
+Table~\ref{tab:sq1-2} gives the change of each measure against the true input, computed for each run. Figures~\ref{fig:rq1-fixed-input-maps} and~\ref{fig:rq1-scatter-fixed-inputs} show the cost and the return in each training context for the three fixed inputs. Figure~\ref{fig:rq1-context-input} shows the return and the excess violation for every wrong input.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq1_2.tex}
+    \caption[Mock-up: change caused by a wrong context input (SQ1.2)]{Mock-up from synthetic data. Change of the four measures when \Ftwo{}, trained under \uniform{} sampling (T1), receives a wrong context input instead of the true one, on the 178 training contexts; final policy, evaluations with the true and with a wrong context input. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq1-2}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq1_fixed_input_maps.pdf}
+    \caption[Mock-up: cost and return in each training context, fixed inputs (SQ1.2, SQ1.3)]{Mock-up from synthetic data. Cost (top) and return (bottom) in each training context for \Ftwo{} with each of the three fixed inputs (T1); final policy, evaluation with a wrong context input. A cell shows the interquartile mean over the 12 runs. The colour scales are those of Figure~\ref{fig:rq1-training-contexts}. In each column the cell that contains its fixed input is marked. Hatched cells are not training contexts.}
+    \label{fig:rq1-fixed-input-maps}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq1_scatter_fixed_inputs.pdf}
+    \caption[Mock-up: return and cost in each training context, fixed inputs (SQ1.2, SQ1.3)]{Mock-up from synthetic data. Return and estimated cost in each training context for \Ftwo{} with each of the three fixed inputs (T1); final policy, evaluation with a wrong context input. A dot is one training context of one run ($178 \times 12$ dots per panel); its coordinates are means over 256 episodes. The horizontal line is the cost threshold $d = 25$.}
+    \label{fig:rq1-scatter-fixed-inputs}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq1_context_input.pdf}
+    \caption[Mock-up: a wrong context input (SQ1.2, SQ1.3)]{Mock-up from synthetic data. Return (top) and excess violation (bottom) of \Ftwo{} (T1) for each wrong input on the 178 training contexts; final policy, evaluations with the true and with a wrong context input. A marker is the interquartile mean over the 12 runs and its bar the 95\% bootstrap interval. The dashed line and its band are the interquartile mean and the 95\% bootstrap interval of \Fthree{} (T2). All three columns use the 178 training contexts, so the line of \Fthree{} is the same in every column.}
+    \label{fig:rq1-context-input}
+\end{figure}
+
+\FloatBarrier
+\subsection[SQ1.3: Wrong input against \Fthree{}]{How does \Ftwo{} with a wrong context input compare with \Fthree{}? (SQ1.3)}\label{section:sq1-3}
+
+\Ftwo{} with each of the eleven wrong inputs of Section~\ref{section:sq1-2} is compared with \Fthree{} in all 178 training contexts. The evaluations are those of Sections~\ref{section:sq1-1} and~\ref{section:sq1-2}. Table~\ref{tab:sq1-3} gives the difference of each measure. In Figure~\ref{fig:rq1-context-input} the dashed line is \Fthree{}.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq1_3.tex}
+    \caption[Mock-up: \Ftwo{} with a wrong context input against \Fthree{} (SQ1.3)]{Mock-up from synthetic data. \Ftwo{} with each wrong context input minus \Fthree{}, both trained under \uniform{} sampling (T1, T2), on the 178 training contexts; final policy, evaluations with the true and with a wrong context input. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq1-3}
+\end{table}
+
+
+\FloatBarrier
+\section{RQ2: Curriculum compatibility and multiplier stability}\label{section:rq2}
+
+\emph{How do automatic curricula (PLR and SCG) compare against uniform sampling in training efficiency, multiplier stability $S(\lambda)$, and per-context constraint satisfaction under \Ftwo{} versus \Fthree{}?}
+
+A curriculum trains on a distribution $q$ that differs from the target distribution $\mu$, and Chapter~\ref{chapter:problem_formulation} shows that this affects the two formulations differently. For a policy class that can change each context independently, the saddle points of \Ftwo{} do not depend on $q$, whereas those of \Fthree{} can move, because one shared policy couples all contexts (Section~\ref{section:curriculum-disturbance}). Shared network parameters can couple the contexts of \Ftwo{} as well, and moving saddle points need not make training unstable, so whether a curriculum suits one formulation better than the other has to be measured. SQ2.1 and SQ2.2 compare the three training distributions for each formulation separately, during training and for the final policy. SQ2.3 asks whether a curriculum helps or hurts \Fthree{} more than \Ftwo{}. SQ2.4 asks whether a curriculum makes the multipliers of \Fthree{} less stable than those of \Ftwo{}.
+
+\FloatBarrier
+\subsection[SQ2.1: Curricula for \Ftwo{}]{How do \uniform{} sampling, \plr{} and \scg{} compare for \Ftwo{}, during training and for the final policy? (SQ2.1)}\label{section:sq2-1}
+
+\Ftwo{} is trained under each of the three training distributions (configurations T1, T3 and T5). For each of the 12 runs of a configuration, the ten checkpoints after rounds $78, 156, \dots, 780$ are evaluated with 64 episodes in each of the 178 training contexts, and the final policy with 256 episodes in each training context. \Ftwo{} receives the true context. Figure~\ref{fig:rq2-training-f2} shows the mean return and the excess violation at each checkpoint. Table~\ref{tab:sq2-1} gives the four measures of the final policy for each training distribution, and the difference of each curriculum to \uniform{} sampling.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{4.5pt}
+    \plannedtable{sq2_1.tex}
+    \caption[Mock-up: training distributions for \Ftwo{} (SQ2.1)]{Mock-up from synthetic data. \Ftwo{} under the three training distributions (T1, T3, T5) on the 178 training contexts; final policy, evaluation with the true context input. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq2-1}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq2_training_f2.pdf}
+    \caption[Mock-up: training of \Ftwo{} under each training distribution (SQ2.1)]{Mock-up from synthetic data. Mean return and excess violation of \Ftwo{} on the 178 training contexts at the checkpoints after rounds $78, 156, \dots, 780$, one line for each training distribution (T1, T3, T5). A line is the interquartile mean over the 12 runs and its band the 95\% bootstrap interval. The vertical axes are those of Figure~\ref{fig:rq2-training-f3}.}
+    \label{fig:rq2-training-f2}
+\end{figure}
+
+\FloatBarrier
+\subsection[SQ2.2: Curricula for \Fthree{}]{How do \uniform{} sampling, \plr{} and \scg{} compare for \Fthree{}, during training and for the final policy? (SQ2.2)}\label{section:sq2-2}
+
+\Fthree{} is trained under each of the three training distributions (configurations T2, T4 and T6) and evaluated as \Ftwo{} in SQ2.1: for each of the 12 runs, the ten checkpoints with 64 episodes and the final policy with 256 episodes in each of the 178 training contexts. Figure~\ref{fig:rq2-training-f3} shows the mean return and the excess violation at each checkpoint. Table~\ref{tab:sq2-2} gives the four measures of the final policy and the difference of each curriculum to \uniform{} sampling.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{4.5pt}
+    \plannedtable{sq2_2.tex}
+    \caption[Mock-up: training distributions for \Fthree{} (SQ2.2)]{Mock-up from synthetic data. \Fthree{} under the three training distributions (T2, T4, T6) on the 178 training contexts; final policy, evaluation with the true context input. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq2-2}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq2_training_f3.pdf}
+    \caption[Mock-up: training of \Fthree{} under each training distribution (SQ2.2)]{Mock-up from synthetic data. Mean return and excess violation of \Fthree{} on the 178 training contexts at the checkpoints after rounds $78, 156, \dots, 780$, one line for each training distribution (T2, T4, T6). A line is the interquartile mean over the 12 runs and its band the 95\% bootstrap interval. The vertical axes are those of Figure~\ref{fig:rq2-training-f2}.}
+    \label{fig:rq2-training-f3}
+\end{figure}
+
+\FloatBarrier
+\subsection[SQ2.3: \Fthree{} against \Ftwo{} under a curriculum]{How does \Fthree{} under \plr{} and under \scg{} compare with \Ftwo{} under the same curriculum? (SQ2.3)}\label{section:sq2-3}
+
+This subquestion uses the final policies of SQ2.1 and SQ2.2 (configurations T1 to T6), evaluated with 256 episodes in each of the 178 training contexts. Table~\ref{tab:sq2-3} gives the difference \Ftwo{} minus \Fthree{} in each measure under each training distribution; its column for \uniform{} sampling repeats the difference of Table~\ref{tab:sq1-1}. Figure~\ref{fig:rq2-measures} shows the four measures for the six configurations.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq2_3.tex}
+    \caption[Mock-up: \Ftwo{} against \Fthree{} under each training distribution (SQ2.3)]{Mock-up from synthetic data. \Ftwo{} minus \Fthree{} under each training distribution (T1 and T2, T3 and T4, T5 and T6) on the 178 training contexts; final policy, evaluation with the true context input. Each value is the difference of two interquartile means over 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq2-3}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq2_measures.pdf}
+    \caption[Mock-up: the four measures under each training distribution (SQ2.3)]{Mock-up from synthetic data. The four measures of the final policy on the 178 training contexts for \Ftwo{} and \Fthree{} under each training distribution (T1 to T6); evaluation with the true context input. A marker is the interquartile mean over the 12 runs and its bar the 95\% bootstrap interval.}
+    \label{fig:rq2-measures}
+\end{figure}
+
+\FloatBarrier
+\subsection[SQ2.4: Multiplier variation]{Does a curriculum raise the multiplier variation of \Fthree{} more than that of \Ftwo{}? (SQ2.4)}\label{section:sq2-4}
+
+The multiplier variation $S(\lambda)$ of Equation~\eqref{eq:multiplier-variation} is computed for each of the 12 runs of the configurations T1 to T6 from the values of the multiplier network that the run logs after every round at the 178 training contexts; it needs no episodes. For a formulation F and a curriculum $c$, the \textbf{ratio of the multiplier variation} $\operatorname{Ratio}_S(\mathrm{F}, c)$ is the multiplier variation under $c$ divided by the multiplier variation under \uniform{} sampling. The two formulations are compared by the ratio of their ratios, $\operatorname{Ratio}_S(\text{\Fthree}, c) / \operatorname{Ratio}_S(\text{\Ftwo}, c)$. Table~\ref{tab:sq2-4} gives the multiplier variation and its ratios. Figure~\ref{fig:rq2-multipliers} shows the ratios.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq2_4.tex}
+    \caption[Mock-up: multiplier variation under curricula (SQ2.4)]{Mock-up from synthetic data. Multiplier variation $S(\lambda)$ over rounds 156 to 780 of \Ftwo{} (T1, T3, T5) and \Fthree{} (T2, T4, T6), and its ratios $\operatorname{Ratio}_S$. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets. A ratio is the ratio of two interquartile means.}
+    \label{tab:sq2-4}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure[0.58\linewidth]{rq2_multipliers.pdf}
+    \caption[Mock-up: multiplier variation under curricula (SQ2.4)]{Mock-up from synthetic data. $\operatorname{Ratio}_S$ of each curriculum to \uniform{} sampling, for \Ftwo{} and \Fthree{}. A marker is the ratio of two interquartile means over 12 runs and its bar the 95\% bootstrap interval; a ratio of one means no change.}
+    \label{fig:rq2-multipliers}
+\end{figure}
+
+\FloatBarrier
+\section{RQ3: Generalization to held-out contexts}\label{section:rq3}
+
+\emph{How do context conditioning and curriculum learning affect return and per-context constraint satisfaction on held-out contexts?}
+
+Training covers only part of the context space, and a deployed policy can meet a context that training did not contain (Chapter~\ref{ch:introduction}). In such a held-out context, a policy of \Ftwo{} receives the true context, which is an input that it was not trained on. A policy of \Fthree{} receives no context input, but it meets dynamics or layouts that it was not trained on. Which of the two generalizes better can depend on the dimension: the drag changes the dynamics, and the hazard count changes the initial state and cannot be read from the observation when there are eight or more hazards. SQ3.1 therefore compares the two formulations on each of the five kinds of held-out contexts separately. A high cost in a held-out context can also mean that the context is hard for any policy, so SQ3.1 also compares each formulation with its reference policy, which trained in all contexts. A curriculum changes how often each training context contributes to the policy updates, and this can change how a policy generalizes beyond the training contexts (Chapter~\ref{ch:introduction}). SQ3.2 therefore compares \plr{} and \scg{} with \uniform{} sampling on each kind, for each formulation, and SQ3.3 asks whether a curriculum changes the difference between the two formulations.
+
+\FloatBarrier
+\subsection[SQ3.1: Effect of context conditioning]{How do \Ftwo{} and \Fthree{} compare on each kind of held-out context, for each training distribution? (SQ3.1)}\label{section:sq3-1}
+
+The 12 final policies of each of the six configurations T1 to T6 are evaluated in the contexts of each kind of held-out context (Table~\ref{tab:held-out-kinds}: 33, 33, 24, 32 and 18 contexts), with 256 episodes in each context. \Ftwo{} receives the true context. Tables~\ref{tab:sq3-1-uniform}, \ref{tab:sq3-1-plr} and~\ref{tab:sq3-1-scg} give the four measures of \Ftwo{} and \Fthree{} on each kind, with the difference \Ftwo{} minus \Fthree{}, under \uniform{} sampling, \plr{} and \scg{}. Figure~\ref{fig:rq3-generalization} shows the mean return and the excess violation on each kind for the six configurations, and the cost in each of the 420 evaluation contexts under \uniform{} sampling.
+
+Under \uniform{} sampling, each formulation is also compared with its reference policy, the same formulation trained on all 420 cells (T7 for \Ftwo{}, T8 for \Fthree{}). The 12 runs of each reference policy are evaluated in the same contexts with 256 episodes, and the reference policy of \Ftwo{} receives the true context. For each kind, Table~\ref{tab:sq3-1-reference} gives the four measures of each reference policy and the difference between each formulation and its reference policy (T1 minus T7, T2 minus T8). The reference policy trained in the contexts of the kind, so its measures show how hard the kind is, and the difference shows what holding the kind out changes. If a reference policy does not respect the constraints on a kind (Section~\ref{section:measures}), a violation of its formulation on that kind is not attributed to the contexts being held out.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq3_1_uniform.tex}
+    \caption[Mock-up: \Ftwo{} and \Fthree{} on each kind of held-out context under \uniform{} sampling (SQ3.1)]{Mock-up from synthetic data. \Ftwo{} and \Fthree{} under \uniform{} sampling (T1, T2) on each kind of held-out context; final policy, evaluation with the true context input. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq3-1-uniform}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq3_generalization.pdf}
+    \caption[Mock-up: held-out contexts (SQ3.1)]{Mock-up from synthetic data. Top: excess violation and mean return on each kind of held-out context for T1 to T6; the horizontal line behind the markers of a formulation is its reference policy (T7, T8). Final policy, evaluation with the true context input. A marker is the interquartile mean over the 12 runs and its bar the 95\% bootstrap interval. Bottom: cost in every evaluation context for \Ftwo{}, \Fthree{} and their reference policies under \uniform{} sampling (interquartile mean over the 12 runs); the outline marks the training contexts.}
+    \label{fig:rq3-generalization}
+\end{figure}
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq3_1_plr.tex}
+    \caption[Mock-up: \Ftwo{} and \Fthree{} on each kind of held-out context under \plr{} (SQ3.1)]{Mock-up from synthetic data. \Ftwo{} and \Fthree{} under \plr{} (T3, T4) on each kind of held-out context; final policy, evaluation with the true context input. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq3-1-plr}
+\end{table}
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq3_1_scg.tex}
+    \caption[Mock-up: \Ftwo{} and \Fthree{} on each kind of held-out context under \scg{} (SQ3.1)]{Mock-up from synthetic data. \Ftwo{} and \Fthree{} under \scg{} (T5, T6) on each kind of held-out context; final policy, evaluation with the true context input. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq3-1-scg}
+\end{table}
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq3_1_reference.tex}
+    \caption[Mock-up: each formulation against its reference policy (SQ3.1)]{Mock-up from synthetic data. The reference policies of \Ftwo{} (T7) and \Fthree{} (T8) on each kind of held-out context, and each formulation under \uniform{} sampling minus its reference policy (T1 minus T7, T2 minus T8); final policy, evaluation with the true context input. Each value is the interquartile mean over the 12 runs, or the difference of two such means, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq3-1-reference}
+\end{table}
+
+\FloatBarrier
+\subsection[SQ3.2: Effect of curriculum learning]{How do \plr{} and \scg{} compare with \uniform{} sampling on each kind of held-out context, for each formulation? (SQ3.2)}\label{section:sq3-2}
+
+This subquestion uses the evaluations of SQ3.1 for the six configurations T1 to T6: the 12 final policies of each, with 256 episodes in each context of each kind of held-out context and the true context as the input of \Ftwo{}. Table~\ref{tab:sq3-2} gives, for each formulation and each kind, \plr{} minus \uniform{} sampling and \scg{} minus \uniform{} sampling in each measure (T3 and T5 minus T1 for \Ftwo{}, T4 and T6 minus T2 for \Fthree{}). Figure~\ref{fig:rq3-curricula} shows these differences for the mean return and the excess violation.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq3_2.tex}
+    \caption[Mock-up: curricula against \uniform{} sampling on each kind of held-out context (SQ3.2)]{Mock-up from synthetic data. \plr{} and \scg{} minus \uniform{} sampling on each kind of held-out context, for \Ftwo{} (T3 and T5 minus T1) and \Fthree{} (T4 and T6 minus T2); final policy, evaluation with the true context input. Each value is the difference of two interquartile means over 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq3-2}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq3_curricula.pdf}
+    \caption[Mock-up: curricula against \uniform{} sampling on held-out contexts (SQ3.2)]{Mock-up from synthetic data. \plr{} and \scg{} minus \uniform{} sampling in the excess violation and the mean return on each kind of held-out context, for \Ftwo{} and \Fthree{}; final policy, evaluation with the true context input. A marker is the difference of two interquartile means over 12 runs and its bar the 95\% bootstrap interval.}
+    \label{fig:rq3-curricula}
+\end{figure}
+
+\FloatBarrier
+\subsection[SQ3.3: Interaction between context conditioning and curriculum learning]{How does the difference between \Ftwo{} and \Fthree{} change when \plr{} or \scg{} replaces \uniform{} sampling, for each kind of held-out context? (SQ3.3)}\label{section:sq3-3}
+
+This subquestion uses the same evaluations as SQ3.2. For each measure and each kind, it estimates the difference \Ftwo{} minus \Fthree{} under a curriculum minus the same difference under \uniform{} sampling. With each configuration standing for its value of the measure on the kind, this is $(\text{T3} - \text{T4}) - (\text{T1} - \text{T2})$ for \plr{} and $(\text{T5} - \text{T6}) - (\text{T1} - \text{T2})$ for \scg{}. The value is computed from the four interquartile means. Its interval resamples the runs of each of the four configurations independently and computes the whole expression again for every resample. A positive value means that the curriculum raises the measure more for \Ftwo{} than for \Fthree{}. Table~\ref{tab:sq3-3} gives this change for each measure on each kind, and Figure~\ref{fig:rq3-interaction} shows it for the mean return and the excess violation.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{sq3_3.tex}
+    \caption[Mock-up: change of \Ftwo{} minus \Fthree{} under a curriculum (SQ3.3)]{Mock-up from synthetic data. Change of the difference \Ftwo{} minus \Fthree{} when \plr{} (T3, T4) or \scg{} (T5, T6) replaces \uniform{} sampling (T1, T2), on each kind of held-out context; final policy, evaluation with the true context input. Each value is computed from four interquartile means over 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:sq3-3}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq3_interaction.pdf}
+    \caption[Mock-up: change of \Ftwo{} minus \Fthree{} under a curriculum (SQ3.3)]{Mock-up from synthetic data. Change of the difference \Ftwo{} minus \Fthree{} when \plr{} or \scg{} replaces \uniform{} sampling, in the excess violation and the mean return on each kind of held-out context; final policy, evaluation with the true context input. A marker is computed from four interquartile means over 12 runs and its bar is the 95\% bootstrap interval.}
+    \label{fig:rq3-interaction}
+\end{figure}
+
+\FloatBarrier
+\section{RQ4: Robustness to unmodeled dynamics mismatch}\label{section:rq4}
+
+\emph{Do context-blind policies (\Fthree{}) exhibit greater robustness to dynamics mismatch?}
+
+Even when the context is known, the dynamics at deployment differ from those of the simulation through effects that the simulation does not model (Chapter~\ref{ch:introduction}). A policy of \Ftwo{} can specialize to the exact dynamics of each context, whereas a policy of \Fthree{} must satisfy the constraint with one decision rule across the dynamics of all training contexts, so \Fthree{} may be more robust to such a mismatch. The mismatch can be stationary or non-stationary. Under a stationary mismatch the dynamics are those of another context for the whole episode. For \Ftwo{} this is the situation of a wrong context input, in which the context of the simulation and the context input differ. SQ1.2 and SQ1.3 cover this situation (Sections~\ref{section:sq1-2} and~\ref{section:sq1-3}). Under a non-stationary mismatch the dynamics change within an episode, which they never do in training. A policy can then reach states that no constant dynamics lead to. This section tests such a mismatch with a drag that drifts away from the drag of the context during the episode. It measures how much each formulation changes relative to a constant drag: the formulation that changes less is the more robust.
+
+An episode has a context $x = (\bar{\drag}, h)$ and a size $\sigma$ of the random walk. Its hazard count is $h$. Its drag starts at $\bar{\drag}$, and at every time step a normally distributed step with mean zero is added to it. The steps are independent, so their variances add up over the 1000 time steps of an episode. A step with standard deviation $\sigma / \sqrt{1000}$ therefore gives the drag at the end of the episode the standard deviation $\sigma$ around $\bar{\drag}$. The size is $\sigma \in \{0, 0.05, 0.10, 0.15\}$, where $\sigma = 0$ is a constant drag.
+
+The training contexts have a drag in one of two ranges, the low range $0.65 \le \drag < 0.95$ and the high range $1.10 \le \drag \le 1.50$ (Section~\ref{section:contexts}). The starting drag is the center of one of them: $\bar{\drag} = 0.80$ with $h \in \{0, \dots, 10\}$, or $\bar{\drag} = 1.30$ with $h \in \{0, \dots, 10, 14, 15, 16\}$. These are 25 contexts. The drag stays in the range in which it starts: a step that would take it beyond an end of the range is reflected there. Every drag of an episode is thus a drag that training covers, and an episode with $\sigma > 0$ differs from training only in that the drag changes within the episode.
+
+The 12 final policies of \Ftwo{} and of \Fthree{} trained under \uniform{} sampling (configurations T1 and T2) are evaluated in each of the 25 contexts with each of the four sizes, with 256 episodes, on the same layouts and the same random walks. \Ftwo{} receives the context $x$ throughout the episode, so its drag input is the starting drag $\bar{\drag}$ and does not follow the walk. For each $\sigma$, the four measures are taken over the 25 contexts. Figure~\ref{fig:rq4-changing-drag} shows the four measures of \Ftwo{} and \Fthree{} against $\sigma$. Table~\ref{tab:rq4} gives the change of each measure against the constant drag, computed for each run, and the difference between the change of \Ftwo{} and the change of \Fthree{}.
+
+\begin{figure}[htbp]
+    \centering
+    \plannedfigure{rq4_changing_drag.pdf}
+    \caption[Mock-up: the four measures under varying drag (RQ4)]{Mock-up from synthetic data. The four measures of \Ftwo{} and \Fthree{} under \uniform{} sampling (T1, T2) against the size $\sigma$ of the random walk of the drag, over the 25 contexts; final policy, \Ftwo{} receives the starting drag. A marker is the interquartile mean over the 12 runs and its bar the 95\% bootstrap interval.}
+    \label{fig:rq4-changing-drag}
+\end{figure}
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \plannedtable{rq4.tex}
+    \caption[Mock-up: change against the constant drag (RQ4)]{Mock-up from synthetic data. Change of each measure against the constant drag for \Ftwo{} and \Fthree{} under \uniform{} sampling (T1, T2), over the 25 contexts, and the difference between the two changes, for each size $\sigma$ of the random walk of the drag; final policy, \Ftwo{} receives the starting drag. A change is computed for each run. Each value is the interquartile mean over the 12 runs, with its 95\% bootstrap interval in brackets.}
+    \label{tab:rq4}
+\end{table}
