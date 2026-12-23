@@ -84,14 +84,13 @@ def test_facts_need_what_the_run_would_otherwise_read_off_the_environment():
         run_facts(Experiment(group="g", common=COMMON, arms=(Arm("none", ("--context_distribution", "none")),)).jobs()[0].arguments)
 
 
-def test_the_committed_definition_compares_f2_with_f3_under_uniform_sampling_and_its_arms_share_facts() -> None:
-    """``scripts/experiments/snellius_smoke.py``, the one committed definition: the multiplier network
-    with a context-conditioned policy (F2) and with a context-blind policy (F3), both under Uniform
-    sampling of the training contexts of the ``held_out_kinds`` protocol, in one group."""
+def test_the_smoke_test_runs_f2_under_uniform_sampling_and_f3_under_scg_and_its_arms_share_facts() -> None:
+    """``scripts/experiments/snellius_smoke.py``: the multiplier network with a context-conditioned policy
+    (F2) under Uniform sampling and with a context-blind policy (F3) under SCG, in one group."""
     experiment = load_experiment(REPOSITORY / "scripts" / "experiments" / "snellius_smoke.py")
     jobs = experiment.jobs()
     assert [(job.arguments.constraint, job.arguments.policy_context) for job in jobs] == [("network", "told"), ("network", "blind")]
-    assert {job.arguments.context_distribution for job in jobs} == {"uniform"}
+    assert [job.arguments.context_distribution for job in jobs] == ["uniform", "scg"]
     assert {job.arguments.evaluation_protocol for job in jobs} == {contexts.HELD_OUT_KINDS_PROTOCOL}
     assert not any(job.arguments.reference for job in jobs)
     assert [name for name, _ in experiment.facts().evaluations] == [
