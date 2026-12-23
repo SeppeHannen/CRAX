@@ -50,7 +50,7 @@ Submit from a checkout of the runs' tag, so that nobody's edits in the working f
 git worktree add --detach ../CRAX-thesis-runs <tag> && cd ../CRAX-thesis-runs     # once
 PYTHON=../CRAX/.venv/bin/python; JOB="--account <account> --partition gpu_a100"
 
-# 0. the smoke test (2.1). Continue when both runs are finished and have a checkpoint and a training log
+# 0. the smoke test (2.9). Continue when both runs are finished and have a checkpoint and a training log
 $PYTHON -m training.experiments.snellius scripts/experiments/snellius_smoke.py $JOB --time 00:40:00
 # 1. stage 1 (3.1): 36 runs, and when all have ended one evaluation job per run
 $PYTHON -m training.experiments.snellius scripts/experiments/thesis_tuning_learner.py $JOB --time 03:30:00

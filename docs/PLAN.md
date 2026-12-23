@@ -17,11 +17,12 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 Last updated: 2026-12-23.
 
 - **Snellius is closed until after Christmas** (Seppe, 2026-12-23; the reopening date is not known here). Phase 3 waits for it. Decided: stage 1 of tuning does not run on the local GPU, where it would take about 3.5 days without a break.
-- **Next for Seppe:** find out when Snellius reopens. Read R.1 to R.4, and the three corrections that are left (*Corrections*).
-- **Next for Claude:**
-  1. Repeat the Snellius smoke test of 2.1 on the tag `thesis-runs-2026-12-23` (at most 40 minutes, about 170 SBU), as soon as Snellius is open, because the multiplier network (`e4c06b5`) and SCG changed after every Snellius run. The tag is on GitHub. It now runs 20 rounds of F2 under Uniform and of F3 under SCG. Ask before starting it.
-  2. Phase 3: tune, starting with 3.1. Ask Seppe before every GPU run. Prepared on 2026-12-23: the job scripts of all three stages were generated and checked, and the checks of 3.3 to 3.5 are built.
-- **Done:** 0.3, 1.1, 1.3 to 1.8, 2.1 to 2.4, 2.6 to 2.8. 1.2 and 2.5 are dropped. **Phase 3 waits for** the repeated smoke test.
+- **Next for Seppe (no GPU needed):** find out when Snellius reopens. Ask when the supervisors want the draft (0.2). Read R.1 to R.4, and settle the corrections that are left (*Corrections*).
+- **Next for Claude, before Snellius reopens:** draft the three conclusions with Seppe (1.9), and let the results code accept one seed (4.1).
+- **Next for Claude, once Snellius is open (ask Seppe before every GPU run):**
+  1. The repeated smoke test (2.9).
+  2. Phase 3: tune, starting with 3.1. Prepared on 2026-12-23: the job scripts of all three stages were generated and checked, and the checks of 3.3 to 3.5 are built.
+- **Done:** 0.3, 1.1, 1.3 to 1.8, 2.1 to 2.4, 2.6 to 2.8. 1.2 and 2.5 are dropped. **Phase 3 waits for** 2.9.
 
 | Phase | What it gives the thesis | Status |
 |---|---|---|
@@ -48,8 +49,8 @@ Last updated: 2026-12-23.
 |---|---|---|
 | 22 December | Start phase 1 | 2.1 (done), 2.2, 2.3 |
 | 23 December | Phase 1; read R.1 to R.4; 0.3 | 2.4 to 2.6 |
-| 24 December until Snellius reopens | Read R.1 to R.8; 6.3 to 6.5 | Work that needs no GPU |
-| From the reopening | | Smoke test, then phases 3, 4, and 5 |
+| 24 December until Snellius reopens | 0.2; 1.9; read R.1 to R.8; 6.3 to 6.5 | 1.9; 4.1 |
+| From the reopening | | 2.9, then phases 3, 4, and 5 |
 | 1 January | Phase 6 done (the goal) | |
 | 5 January | 7.6: last day to hand in | |
 
@@ -99,6 +100,7 @@ Training with F2 and F3 has run on a GPU (2.1). PLR, SCG, and the evaluations ha
 | 2.6 | Settle every item in *Open issues* in `docs/README.md`: fix it, accept and document it in the thesis, or ask Tristan (the upstream CRAX author). Settled on 2026-12-22: overlapping hazards (accepted), the repeat that is not identical (accepted, 2.3), `episodic/*` values (not missing in any real run; the logger now has a lock), unknown `--env_kwargs` (an error on Safe Goal), and the runtime of the in-training tests (measured in 2.4). The rule for a violated context is kept (1.3, 2026-12-23). On 2026-12-23, 1.4 and 1.7 settled three more. The last three were text fixes, now in the thesis (2.7). | Seppe, Claude | The open issues list is empty. | done |
 | 2.7 | Apply the design text fixes (*Corrections*) after reading R.1 to R.4. | Seppe | The thesis text matches what the code does. Ten corrections were drafted by Claude and accepted by Seppe on 2026-12-23. The three that are left do not block phase 3 (*Corrections*). | done |
 | 2.8 | Run all CPU tests and tag the commit. | Claude | Only the known upstream failures remain (`docs/known_defects.md`). Done on 2026-12-23: 39 failures and 20 errors, all known. All later runs use the tag `thesis-runs-2026-12-23`. | done |
+| 2.9 | **GPU.** Repeat the Snellius smoke test on the tag of 2.8, because the multiplier network (`e4c06b5`) and SCG changed after every Snellius run: 20 rounds of F2 under Uniform and of F3 under SCG (`scripts/experiments/snellius_smoke.py`). Limit: at most 40 minutes per job, about 170 SBU in total. | Claude | Both runs finish with a checkpoint and a training log, at the speed of 2.4, and SCG has updated its contexts. | waiting (Snellius) |
 
 ## Phase 3. Tune F2 and F3
 
