@@ -24,6 +24,7 @@ from scripts.analysis.turn_response import quiet_axes  # noqa: E402
 from study.figures.style import DOTTED, apply_style, new_figure  # noqa: E402
 from training.config import WANDB_ENTITY, WANDB_PROJECT  # noqa: E402
 from training.results.runs import TrainedRun, fetch_trained_runs  # noqa: E402
+from training.results.sampled_contexts import measured_by_cell, share_of_time_steps  # noqa: E402
 
 GROUP = "scg_trial_two_buffers"
 RETURN_THRESHOLD = 14.0
@@ -32,18 +33,7 @@ SAMPLED, NOT_SAMPLED = "#c8691c", "#b9b9b9"
 
 def measured(run: TrainedRun) -> Tuple[np.ndarray, np.ndarray]:
     """``[K]`` each: the final policy's mean return and mean cost in every cell of the training log."""
-    outcomes = run.of_evaluation("tuning")[-1]
-    same_context = np.isclose(run.training_log.cell_contexts[:, None], outcomes.cases.contexts[None], atol=1e-5).all(axis=-1)
-    if not (same_context.sum(axis=1) == 1).all():
-        raise ValueError(f"run {run.name}: not every cell of the training log was evaluated exactly once")
-    row = same_context.argmax(axis=1)
-    return outcomes.mean_return[row], outcomes.mean_cost[row]
-
-
-def share_of_time_steps(run: TrainedRun) -> np.ndarray:
-    """``[K]``: the share of the training time steps of the last rounds that every cell got."""
-    steps = run.training_log.transitions[-EPISODE_ROUNDS:].sum(axis=0)
-    return steps / steps.sum()
+    return measured_by_cell(run, run.of_evaluation("tuning")[-1])
 
 
 def print_summary(run: TrainedRun) -> None:
