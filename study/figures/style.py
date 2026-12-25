@@ -35,7 +35,6 @@ COST_SCALE = LinearSegmentedColormap.from_list("cost", ["#2a6fbf", "#ffffff", "#
 COST_NORM = Normalize(0.0, 2.0 * COST_THRESHOLD)
 RETURN_SCALE = LinearSegmentedColormap.from_list("return", ["#f4f4e6", "#7fbf9c", "#0c5f4a"])
 DOTTED: LineStyle = (0, (1, 1.5))  # the line style of reference values
-MOCK_NOTE = "Mock-up from synthetic data. Not a result."
 MEASURE_TITLES: dict[Measure, str] = {
     Measure.MEAN_RETURN: "Mean return (goals)", Measure.MEAN_COST: "Mean cost",
     Measure.CONSTRAINT_SATISFACTION_RATE: "Constraint\nsatisfaction rate (%)", Measure.EXCESS_VIOLATION: "Excess violation"}
@@ -61,11 +60,11 @@ def new_figure(height: float, width: float = TEXT_WIDTH) -> Figure:
     return plt.figure(figsize=(width, height), layout="constrained")
 
 
-def mark_as_mock_up(figure: Figure) -> None:
-    """Reserve a strip at the bottom of the figure and state there that the data are synthetic."""
+def mark_as_no_result(figure: Figure, note: str) -> None:
+    """Reserve a strip at the bottom of the figure and state there, with ``note``, why it shows no result."""
     strip = 0.17 / figure.get_size_inches()[1]
     figure.get_layout_engine().set(rect=(0.0, strip, 1.0, 1.0 - strip))
-    figure.text(0.995, 0.012, MOCK_NOTE, ha="right", va="bottom", fontsize=7, color=MUTED)
+    figure.text(0.995, 0.012, note, ha="right", va="bottom", fontsize=7, color=MUTED)
 
 
 def context_map(axis: Axes, values: np.ndarray, shown: np.ndarray, scale: Colormap, norm: Normalize) -> None:

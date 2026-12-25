@@ -5,6 +5,7 @@ Run with: JAX_PLATFORMS=cpu pytest tests/test_results.py -q
 from __future__ import annotations
 
 import dataclasses
+import pathlib
 from typing import Callable, List
 
 import numpy as np
@@ -14,13 +15,16 @@ from study.advice import NOMINAL_REFERENCES
 from study.changing_drag import CHANGING_DRAG_CONTEXTS, RANDOM_WALK_SIZES
 from study.configurations import CONFIGURATIONS_ON_TRAINING_CONTEXTS, TRAINING_CONFIGURATIONS, Formulation, TrainingConfiguration, TrainingDistribution, configuration_of
 from study.context_space import EVALUATION_DRAG, EVALUATION_HAZARD_COUNT, TRAINING_CONTEXTS
+from study.figures import FIGURES
+from study.report import Provenance
 from study.synthetic import synthetic_study
 from study.tables import TABLES
 from study.tables.advice import ADVICE_TABLES
 from study.tables.secondary import SECONDARY_TABLES
 from study.wrong_inputs import WRONG_INPUTS
 from training.contexts.training_log import TrainingLog
-from training.results import TrainedRun, calibration_check, collect_study
+from training.results import TrainedRun, calibration, calibration_check, collect_study
+from training.results import __main__ as report
 from training.results.collect import multiplier_variation
 from training.results.conclusions import constraint_conclusions
 from training.results.tuning import candidates_of, chosen, return_threshold
@@ -72,7 +76,7 @@ def runs() -> List[TrainedRun]:
 
 
 def test_every_value_reaches_the_cell_run_and_condition_it_was_recorded_for(runs: List[TrainedRun]) -> None:
-    study = collect_study(runs)
+    study = collect_study(runs, 12)
     seeds = np.arange(12)[:, None, None]
     own = EVALUATION_HAZARD_COUNT * 1.1 + EVALUATION_DRAG * 3.3  # context and an input equal to it
     for index, configuration in enumerate(TRAINING_CONFIGURATIONS):
@@ -97,11 +101,45 @@ def test_every_value_reaches_the_cell_run_and_condition_it_was_recorded_for(runs
 
 
 def test_every_table_can_be_written_from_the_runs(runs: List[TrainedRun]) -> None:
-    study = collect_study(runs)
+    study = collect_study(runs, 12)
     for name, write in {**TABLES, **SECONDARY_TABLES}.items():
         assert "tabular" in write(study), name
     for name, write_advice in ADVICE_TABLES.items():
         assert "tabular" in write_advice(study, NOMINAL_REFERENCES), name
+
+
+def _with_varying_costs(run: TrainedRun, generator: np.random.Generator) -> TrainedRun:
+    """Costs that differ between the episodes of a case, around a mean of at most 60, as the calibration check needs them."""
+    def varying(outcomes: CaseOutcomes) -> CaseOutcomes:
+        mean = 3.0 * outcomes.cases.contexts[:, [COUNT]]
+        return dataclasses.replace(outcomes, episode_costs=mean * generator.uniform(0.0, 2.0, (outcomes.cases.count, outcomes.episodes)))
+
+    return dataclasses.replace(run, outcomes=tuple(varying(outcomes) for outcomes in run.outcomes))
+
+
+def test_a_trial_writes_the_whole_report_from_one_run_each_and_says_it_is_no_result(
+    runs: List[TrainedRun], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generator = np.random.default_rng(0)
+    first_seeds = [_with_varying_costs(run, generator) for run in runs if run.seed == 0]
+    monkeypatch.setattr(calibration, "BOOTSTRAP_SAMPLES", calibration.SAMPLES_AT_ONCE)
+    monkeypatch.setattr(report, "fetch_trained_runs", lambda entity, project, group, evaluations, cache: first_seeds)
+    monkeypatch.setattr("sys.argv", ["training.results", "--group", "g", "--trial", str(tmp_path / "figures"), str(tmp_path / "tables")])
+    report.main()
+    assert len(list((tmp_path / "figures").glob("*.pdf"))) == len(FIGURES)
+    tables = {path.stem: path.read_text() for path in (tmp_path / "tables").glob("*.tex")}
+    assert set(tables) == {*TABLES, *ADVICE_TABLES, *SECONDARY_TABLES}
+    assert all(Provenance.TRIAL.value in table and "nan" not in table for table in tables.values())
+    assert (tmp_path / "tables" / report.CONCLUSIONS).read_text().startswith(Provenance.TRIAL.value)
+
+    monkeypatch.setattr("sys.argv", ["training.results", "--group", "g", str(tmp_path / "figures"), str(tmp_path / "tables")])
+    with pytest.raises(ValueError, match="needs 12 runs"):  # one run is no result
+        report.main()
+
+
+def test_a_trial_takes_exactly_one_run_of_each_configuration(runs: List[TrainedRun]) -> None:
+    with pytest.raises(ValueError, match="needs 1 runs"):
+        collect_study(runs, 1)
 
 
 def test_the_conclusions_use_the_calibrated_reference() -> None:
@@ -122,7 +160,7 @@ def test_the_conclusions_use_the_calibrated_reference() -> None:
 ])
 def test_an_incomplete_set_of_runs_is_refused(runs: List[TrainedRun], spoil: Callable[[List[TrainedRun]], List[TrainedRun]], message: str) -> None:
     with pytest.raises(ValueError, match=message):
-        collect_study(spoil(runs))
+        collect_study(spoil(runs), 12)
 
 
 def _with(run: TrainedRun, keep: Callable[[CaseOutcomes], bool]) -> TrainedRun:
@@ -149,7 +187,7 @@ def test_the_curves_end_with_the_first_64_episodes_of_the_final_evaluation(runs:
         dataclasses.replace(run, outcomes=tuple(halved(o) if o.evaluation == "true_input" else o for o in run.outcomes)) if run.configuration == t1 else run
         for run in runs
     ]
-    study = collect_study(changed)
+    study = collect_study(changed, 12)
     assert study.curves[t1].cost[0, -1, 5, 5] == pytest.approx(1.0)
     assert study.curves[t1].cost_spread[0, -1, 5, 5] == pytest.approx(np.sqrt(64 / 63))
     assert study.final[t1].cost[0, 5, 5] == pytest.approx((64 * 1.0 + 192 * 50.0) / 256)

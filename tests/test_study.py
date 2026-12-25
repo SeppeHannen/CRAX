@@ -20,7 +20,7 @@ from study.data import Evaluation, Study
 from study.figures import FIGURES
 from study.measures import Measure, measures, violated
 from study.quantities import cost_spread
-from study.report import write_report
+from study.report import Provenance, write_report
 from study.statistics import estimate, estimate_of_difference, interquartile_mean, respects_constraints
 from study.synthetic import synthetic_study
 from study.tables import TABLES
@@ -191,7 +191,7 @@ def test_a_table_of_the_synthetic_study_equals_the_planned_table_of_the_thesis(s
 
 
 def test_the_report_writes_every_figure_and_every_table(study: Study, tmp_path: pathlib.Path) -> None:
-    write_report(study, NOMINAL_REFERENCES, tmp_path / "figures", tmp_path / "tables", mock_up=True)
+    write_report(study, NOMINAL_REFERENCES, tmp_path / "figures", tmp_path / "tables", Provenance.MOCK_UP)
     assert {path.name for path in (tmp_path / "figures").iterdir()} == {f"{name}.pdf" for name in FIGURES}
     assert {path.name for path in (tmp_path / "tables").iterdir()} == {f"{name}.tex" for name in (*TABLES, *ADVICE_TABLES)}
     assert len(FIGURES) == 15 and len(TABLES) == 15 and len(ADVICE_TABLES) == 2

@@ -12,7 +12,7 @@ import numpy as np
 
 from study.changing_drag import CHANGING_DRAG_CONTEXTS, RANDOM_WALK_SIZES
 from study.configurations import (
-    CONFIGURATIONS_ON_TRAINING_CONTEXTS, FORMULATIONS, RUNS, TRAINING_CONFIGURATIONS, Formulation, TrainingConfiguration, TrainingDistribution, configuration_of,
+    CONFIGURATIONS_ON_TRAINING_CONTEXTS, FORMULATIONS, TRAINING_CONFIGURATIONS, Formulation, TrainingConfiguration, TrainingDistribution, configuration_of,
 )
 from study.context_space import ALL_CELLS, EVALUATION_DRAG, EVALUATION_HAZARD_COUNT, TRAINING_CONTEXTS
 from study.data import Evaluation, Study
@@ -28,9 +28,10 @@ WARM_UP_ROUNDS = 156  # k_0: the rounds before the multiplier variation is measu
 MATCHING_TOLERANCE = 1e-4  # contexts are compared as decimals; neighbouring ones differ by at least 0.05
 
 
-def collect_study(runs: Sequence[TrainedRun]) -> Study:
-    """All results, from ``RUNS`` runs of each of the eight configurations."""
-    of = _runs_by_configuration(runs)
+def collect_study(runs: Sequence[TrainedRun], runs_per_configuration: int) -> Study:
+    """All results, from ``runs_per_configuration`` runs of each of the eight configurations: 12
+    for the thesis, one for a trial."""
+    of = _runs_by_configuration(runs, runs_per_configuration)
     rounds_evaluated = (*EVALUATIONS["checkpoints"].rounds, ROUNDS)
     steps_per_round = {run.environment_steps_per_round for run in runs}
     if len(steps_per_round) != 1:
@@ -62,16 +63,16 @@ def multiplier_variation(run: TrainedRun) -> float:
     return float(np.abs(np.diff(multipliers[WARM_UP_ROUNDS - 1:], axis=0)).mean())
 
 
-def _runs_by_configuration(runs: Sequence[TrainedRun]) -> Dict[TrainingConfiguration, List[TrainedRun]]:
-    """The runs of each configuration by seed; every configuration must have ``RUNS``."""
+def _runs_by_configuration(runs: Sequence[TrainedRun], expected: int) -> Dict[TrainingConfiguration, List[TrainedRun]]:
+    """The runs of each configuration by seed; every configuration must have ``expected`` of them."""
     by_configuration = {
         configuration: sorted((run for run in runs if run.configuration == configuration), key=lambda run: run.seed) for configuration in TRAINING_CONFIGURATIONS
     }
     wrong = {
-        configuration.code: [run.seed for run in own] for configuration, own in by_configuration.items() if len({run.seed for run in own}) != RUNS or len(own) != RUNS
+        configuration.code: [run.seed for run in own] for configuration, own in by_configuration.items() if len({run.seed for run in own}) != expected or len(own) != expected
     }
     if wrong:
-        raise ValueError(f"every configuration needs {RUNS} runs with different seeds; these have (seeds): {wrong}")
+        raise ValueError(f"every configuration needs {expected} runs with different seeds; these have (seeds): {wrong}")
     return by_configuration
 
 

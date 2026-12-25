@@ -80,7 +80,7 @@ Turn completed thesis runs into evaluations (**E1 to E4**), chosen tuning settin
 .venv/bin/python -m training.stored_policies --group <wandb_group>   # E1 to E4 of every run (GPU); --evaluations tuning for a tuning group
 .venv/bin/python -m training.results.tuning --group <wandb_group>    # the chosen settings of a tuning group, and SCG's return threshold
 .venv/bin/python -m training.results.tuning_checks --group <wandb_group>   # constraints, progress, detectable difference, and where SCG trained
-.venv/bin/python -m training.results --group <wandb_group> <figure_folder> <table_folder>
+.venv/bin/python -m training.results --group <wandb_group> <figure_folder> <table_folder>   # --trial: one run per configuration, marked as no result (step 4.4)
 ```
 
 Evaluating and scoring require checking out the commit the runs trained on (or a commit that leaves the policy code unchanged).
