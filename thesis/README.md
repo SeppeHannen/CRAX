@@ -53,6 +53,7 @@ How it works:
 | `figures/planned/`, `tables/planned/` | Generated mock-ups: 15 figures and 17 tables. `cost_spread` is the table of Appendix C. The two `advice_*` tables are for the Conclusions and are not included in a chapter yet |
 | `figures/` | TU/e logo and environment diagram |
 | `notes/DESIGN.md` | Condensed index of the experimental design, settled decisions, and open points |
+| `notes/ownership.md` | Phase R workflow and section-level tracker for Seppe's full rewrite/ownership pass |
 | `notes/facts_implementation.md` | Code facts read from commit `3786d1f`, with file paths and line numbers. Out of date: the code has changed since |
 | `notes/literature/` | Reading notes on source papers |
 | `AGENTS.md` | Instructions for coding agents working in `thesis/` |

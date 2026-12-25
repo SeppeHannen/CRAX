@@ -14,15 +14,16 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 
 ## Now
 
-Last updated: 2026-12-23.
+Last updated: 2026-12-25.
 
 - **Snellius is closed until after Christmas** (Seppe, 2026-12-23; the reopening date is not known here). Phase 3 waits for it. Decided: stage 1 of tuning does not run on the local GPU, where it would take about 3.5 days without a break.
-- **Next for Seppe (no GPU needed):** find out when Snellius reopens. Ask when the supervisors want the draft (0.2). Read R.1 to R.4, and settle the corrections that are left (*Corrections*).
-- **Next for Claude, before Snellius reopens:** draft the three conclusions with Seppe (1.9), and let the results code accept one seed (4.1).
+- **Active now:** Phase R is underway (workflow and section-level tracker in `thesis/notes/ownership.md`; Seppe writes his own paragraphs). **R.1 (Chapter 1, Introduction)** finished on 2026-12-25 (rewritten to 1,174 words, RQ1/RQ2/RQ4 tightened and synced to Chapter 5 and `DESIGN.md`). Next in Phase R: **R.2 (Chapter 5, Empirical analysis)**.
+- **Next for Seppe (no GPU needed):** continue Phase R (R.1 to R.4 before Phase 3); find out when Snellius reopens; ask when the supervisors want the draft (0.2); settle the corrections that are left (*Corrections*).
+- **Next for Claude, before Snellius reopens:** draft the three conclusions with Seppe (1.9).
 - **Next for Claude, once Snellius is open (ask Seppe before every GPU run):**
   1. The repeated smoke test (2.9).
   2. Phase 3: tune, starting with 3.1. Prepared on 2026-12-23: the job scripts of all three stages were generated and checked, and the checks of 3.3 to 3.5 are built.
-- **Done:** 0.3, 1.1, 1.3 to 1.8, 2.1 to 2.4, 2.6 to 2.8. 1.2 and 2.5 are dropped. **Phase 3 waits for** 2.9.
+- **Done:** 0.3, 1.1, 1.3 to 1.8, 2.1 to 2.4, 2.6 to 2.8, 4.1. 1.2 and 2.5 are dropped. **Phase 3 waits for** 2.9.
 
 | Phase | What it gives the thesis | Status |
 |---|---|---|
@@ -34,7 +35,7 @@ Last updated: 2026-12-23.
 | 5. All seeds | The data for Chapter 5 | todo |
 | 6. Write the results | Results, conclusions, limitations, and abstract | todo |
 | 7. Hand in and defend | The degree | todo |
-| R. Read and own the text | A thesis Seppe can defend line by line | todo |
+| R. Read and own the text | A thesis Seppe can defend line by line | doing |
 
 ### Dates
 
@@ -49,7 +50,7 @@ Last updated: 2026-12-23.
 |---|---|---|
 | 22 December | Start phase 1 | 2.1 (done), 2.2, 2.3 |
 | 23 December | Phase 1; read R.1 to R.4; 0.3 | 2.4 to 2.6 |
-| 24 December until Snellius reopens | 0.2; 1.9; read R.1 to R.8; 6.3 to 6.5 | 1.9; 4.1 |
+| 24 December until Snellius reopens | 0.2; 1.9; read R.1 to R.8; 6.3 to 6.5 | 1.9; 4.1 (done) |
 | From the reopening | | 2.9, then phases 3, 4, and 5 |
 | 1 January | Phase 6 done (the goal) | |
 | 5 January | 7.6: last day to hand in | |
@@ -121,7 +122,7 @@ Estimated cost: about 2,300 SBU. The goal is to verify that the full pipeline wo
 
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
-| 4.1 | Update the results code to accept one seed when marked as a trial. It currently refuses fewer than 12 seeds. | Claude | The tables can be generated in step 4.4. | todo |
+| 4.1 | Update the results code to accept one seed when marked as a trial. It currently refuses fewer than 12 seeds. | Claude | The tables can be generated in step 4.4. Done on 2026-12-23: `python -m training.results --trial` takes exactly one run of each configuration and marks every figure, every table, and the conclusions as no result. Tried on synthetic data, up to a built copy of the thesis. | done |
 | 4.2 | **GPU.** Train seed 1 of T1 to T8 (8 runs). | Claude | 8 finished runs. | todo |
 | 4.3 | **GPU.** Run evaluations E1 to E4 on those 8 policies, plus the calibration check. | Claude | All outcomes are in W&B. The spread of episode costs is compared with Appendix C, and between F2 and F3 (table `cost_spread`): if it differs much, the rule for a violated context is more lenient towards the formulation with the larger spread. | todo |
 | 4.4 | Generate every table and figure, and check whether each one answers its question. | Seppe, Claude | Every table is generated without manual edits. | todo |
@@ -164,11 +165,13 @@ Estimated cost: about 24,800 SBU.
 
 ## Phase R. Read and own the text
 
-Runs in parallel with the other phases. A part is `done` when Seppe can explain it without notes, state why each claim holds, and answer the hardest question he could get on it. Add that question to *Questions for the defence*.
+Runs in parallel with the other phases. **Workflow and section-level tracker:** `thesis/notes/ownership.md` (read it automatically at the start of any Phase R session). Work in small steps (never dump a full-chapter table): one paragraph at a time, where **Seppe types his own rewrites** and Claude critiques, verifies claims/citations/math/code, and writes clean LaTeX, then builds and syncs at section end.
+
+A part is `done` when Seppe can explain it without notes, state why each claim holds, and answer the hardest question he could get on it. Add that question to *Questions for the defence*.
 
 | # | Part | Words | Read before | Look hardest at | Status |
 |---|---|---|---|---|---|
-| R.1 | Chapter 1, Introduction | 2,400 | phase 3 | The six advantages; the citations filled in by an AI model | todo |
+| R.1 | Chapter 1, Introduction | 1,174 | phase 3 | The six advantages; the citations filled in by an AI model | done |
 | R.2 | Chapter 5, Empirical analysis | 8,300 | phase 3 | The measures and the rule for a violated context | todo |
 | R.3 | Appendix B, Implementation | 2,300 | phase 3 | Whether the text matches what the code does | todo |
 | R.4 | Appendix C, Protocol | 2,200 | phase 3 | Every promise made here must be kept | todo |
@@ -277,6 +280,7 @@ Add one hard question after reading each part in Phase R.
 1. Why this architecture, and would a larger policy change the answer? (1.6)
 2. F2 can represent everything F3 can. How can F3 perform better in your results?
 3. Why is a context with a mean cost above 25 not always counted as violated? (1.3)
+4. Why did you exclude F0 from the experiments instead of running it as a baseline, given that 87% of robotics CRL studies use it? (R.1)
 
 ## Compute
 

@@ -127,7 +127,7 @@ Wording as in the introduction and in Chapter 5. The map with tables and figures
 - SQ1.2 F2 with a wrong context input against F2 with the true input: change of the four measures. T1 / E1, E3.
 - SQ1.3 F2 with a wrong context input against F3. T1, T2 / E1, E3.
 
-**RQ2, Curriculum compatibility and multiplier stability**
+**RQ2, Curriculum compatibility and multiplier variation**
 - SQ2.1 Uniform, PLR and SCG for F2, during training and for the final policy. T1, T3, T5 / E1, E2.
 - SQ2.2 The same for F3. T2, T4, T6 / E1, E2.
 - SQ2.3 F2 - F3 under Uniform, under PLR and under SCG (levels, no gains). T1 to T6 / E1.
@@ -145,7 +145,7 @@ and per-context constraint satisfaction on held-out contexts?" Everything is rep
   is computed again for every resample. T1 to T6 / E1.
 
 **RQ4, Robustness to unmodeled dynamics mismatch**: "Do context-blind policies (F3) exhibit greater robustness to
-dynamics mismatch?" No subquestions. Stationary mismatch is covered by SQ1.2 and SQ1.3. Section 5.10 tests
+simulated dynamics mismatch?" No subquestions. Stationary mismatch is covered by SQ1.2 and SQ1.3. Section 5.10 tests
 non-stationary mismatch with E4: the change of the four measures against the constant drag, for F2 and F3, and the
 difference between the two changes. The formulation that changes less is the more robust. T1, T2 / E4.
 

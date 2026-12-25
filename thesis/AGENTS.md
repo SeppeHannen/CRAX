@@ -61,6 +61,7 @@ Follow the writing guide: https://github.com/zlab-princeton-internal/writing-gui
 - **Concise replies:** He reads the PDF on a phone. Keep answers brief and lead with the answer.
 - **Direct pushback and text fixes:** He tests definitions and tables by asking "why" and "what is this for". If his premise is wrong, say so plainly and explain why. If he is right, update the text. If your answer required extra explanation, the thesis text was probably unclear — clarify the thesis text too.
 - **Exact specs:** He sends long, exact specifications. Implement them exactly as written.
+- **Phase R (reading and owning the text):** Workflow and section progress live in [`notes/ownership.md`](notes/ownership.md). Read it automatically at the start of any thesis-writing session. Seppe types his own paragraph rewrites; do not ghostwrite paragraphs unless he asks.
 - **Subagents:** He asked to delegate heavy work to subagents to save usage. Always review what subagents produce.
 
 ## What this folder is
