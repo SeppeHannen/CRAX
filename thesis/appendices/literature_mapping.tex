@@ -1,0 +1,251 @@
+% Source of every number: notes/literature/literature_mapping.xlsx, described in literature_mapping_handover.md.
+\chapter{Literature mapping}\label{appendix:literature-mapping}
+
+This appendix describes how we found and classified the studies behind Table~\ref{tab:survey}. The mapping asks which of the four formulations existing work on constrained reinforcement learning (CRL) uses, and whether work in robotics differs from the field as a whole. It is a systematic mapping of the literature that is available on arXiv, not a systematic review of all literature. AI models screened and classified the studies from written rules (Section~\ref{appendix:mapping-procedure}).
+
+\section{Search}\label{appendix:mapping-search}
+
+We ran two searches. The \emph{multi-task search} looks for CRL papers that describe themselves as covering several tasks or contexts. The \emph{robotics search} looks for CRL papers with terms from robotics or 3D simulation. It does not require any multi-task wording, because robotics papers often randomize terrains or dynamics without calling this multi-task. A paper can appear in both searches.
+
+Table~\ref{tab:mapping-search-terms} lists the search terms. The multi-task search combines the CRL terms with the multi-task terms, the robotics search combines them with the robotics terms, and both leave out papers that match an excluded term. Work on language models and on multiple agents is outside the scope of this thesis.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{0.17\linewidth}@{}}
+        \toprule
+        Group & Terms & Searched in \\
+        \midrule
+        CRL & ``constrained reinforcement learning'', ``safe reinforcement learning'', ``constrained RL'', ``safe RL'' & title or abstract \\
+        & \emph{or} one of constrained, safe, safety, constraint, constraints \emph{together with} ``reinforcement learning'' or RL & title \\
+        \addlinespace
+        Multi-task & multi-task, meta-reinforcement, contextual, domain randomization, generalization, meta, meta-learning, out-of-distribution, ``multiple tasks'' & title or abstract \\
+        & \emph{or} robust & title \\
+        \addlinespace
+        Robotics & robot*, locomotion, manipulation, quadruped, humanoid, drone, sim-to-real, Safety Gym, Safety-Gymnasium, MuJoCo, Isaac Gym, PyBullet, 3D & title or abstract \\
+        \addlinespace
+        Excluded & language model*, LLM, LLMs, RLHF, jailbreak*, VLA, vision-language, multi-agent, multiagent & title or abstract \\
+        \bottomrule
+    \end{tabularx}
+    \caption[Search terms of the literature mapping]{Search terms of the literature mapping. An asterisk matches any ending of a word.}
+    \label{tab:mapping-search-terms}
+\end{table}
+
+We searched Scopus, IEEE Xplore, and arXiv on 23 November 2026 for papers from 2017 onward. Before any screening, we tuned the terms on arXiv against 13 relevant papers that we already knew. The final terms find all ten of these papers that concern several tasks or contexts, and two of the other three. The paper of \citet{kim2024} is missed by both searches because its abstract contains none of the CRL terms, and the robotics search misses \citet{queeney2023} because its abstract does not mention the simulator. We did not follow the references of the included papers to find further ones, so papers of this kind remain missing.
+
+After removing duplicates, the multi-task search gave 439 papers and the robotics search 756. We first screened a random sample of 150 papers from each search. For 44 of the 94 papers that passed this screening, the full text could not be retrieved automatically. We therefore restricted the mapping to papers with a version on arXiv, before classifying any further paper, and then assessed all of them instead of a sample. This leaves 171 papers (39\%) in the multi-task search and 364 (48\%) in the robotics search, which are 479 different papers.
+
+\section{Selection}\label{appendix:mapping-selection}
+
+A paper is included if its full text meets the following criteria.
+\begin{enumerate}
+    \item \textbf{Constrained reinforcement learning.} The policy is trained with an explicit constraint that compares a cost to a threshold. Papers that obtain safety only through a shield, a safety filter, or a penalty in the reward are excluded.
+    \item \textbf{Several contexts.} The policy is trained on at least two contexts. A context is fixed during an episode and changes the reward, the cost, the cost threshold, the dynamics, or the layout of the environment. Variation of the initial state alone does not count.
+    \item \textbf{Robotics (robotics search only).} At least one experiment uses a real robot or a 3D physics simulation of one.
+\end{enumerate}
+
+Navigation tasks of Safety Gym and Safety-Gymnasium count as several contexts, because their layouts are randomized in every episode, unless the paper states that the layout is fixed. The second criterion is wider than Definition~\ref{def:family-cmdps}, in which all contexts share one cost threshold. Table~\ref{tab:mapping-selection} shows how many papers remain after each step.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \begin{tabular}{@{}lrr@{}}
+        \toprule
+        & Multi-task search & Robotics search \\
+        \midrule
+        Papers after removing duplicates & 439 & 756 \\
+        Papers with a version on arXiv & 171 & 364 \\
+        \addlinespace
+        Excluded on title and abstract & 100 & 202 \\
+        \quad no learned cost constraint & 90 & 175 \\
+        \quad no reinforcement learning of a policy & 2 & 2 \\
+        \quad multiple agents & 3 & 3 \\
+        \quad survey or benchmark & 5 & 22 \\
+        \addlinespace
+        Full texts assessed & 71 & 162 \\
+        Excluded on full text & 30 & 85 \\
+        \quad no constrained reinforcement learning & 12 & 30 \\
+        \quad a single context & 17 & 50 \\
+        \quad no robotics or 3D simulation & -- & 3 \\
+        \quad evaluation only & 0 & 1 \\
+        \quad withdrawn from arXiv & 1 & 1 \\
+        \addlinespace
+        Included & 41 & 77 \\
+        \bottomrule
+    \end{tabular}
+    \caption[Selection of the studies in the literature mapping]{Number of papers after each step of the selection. Sixteen papers are included in both searches, so there are 102 different included papers.}
+    \label{tab:mapping-selection}
+\end{table}
+
+\section{Classification}\label{appendix:mapping-classification}
+
+We assign each included paper to one formulation by answering two questions about the policy that is deployed. Where the formulas of a paper and its algorithm disagree, the algorithm decides.
+
+\textbf{Does the policy observe the context?} A policy is context-conditioned if its input identifies the context, for example through a task label, a goal, the parameters of the dynamics, or the cost threshold. It is context-blind if the input reveals nothing about the context, reveals it only partly through sensors, or if the policy has to infer the context from its history. If the policy observes some of the varying quantities but not all, it counts as context-blind. If a teacher with extra information trains a student, the student is classified.
+
+\textbf{Where does the constraint hold?} The constraint is aggregate if the cost is averaged over contexts, either in the formulation or because one multiplier is updated with a batch that mixes contexts. It is per-context if it is required in each context, in the worst context, or in every state.
+
+\section{Procedure and agreement}\label{appendix:mapping-procedure}
+
+The author chose the question, the four formulations, and the scope, and ran the searches in Scopus and IEEE Xplore. AI models did the screening and the classification. Claude Opus 5.5 designed the search terms and the rules with the author, ran the arXiv search, and checked the work of several instances of Claude Sonnet 5.5, which screened and classified most papers. For the classification, these models read excerpts of each paper around relevant keywords and could search the full text, but they did not read every paper in full.
+
+Two checks measure the reliability of this procedure. First, Claude Opus 5.5 checked 40 randomly chosen screening decisions of Claude Sonnet 5.5 and agreed with 39 of them. Second, another instance of Claude Sonnet 5.5 classified 61 papers again without seeing the first result. These were the 41 included papers with a low confidence and 20 random other papers. Because some papers belong to both searches, this gives 68 decisions, of which 55 (81\%) were the same (Cohen's $\kappa = 0.69$). On the randomly chosen papers alone, 19 of 23 decisions (83\%) were the same ($\kappa = 0.76$). Claude Opus 5.5 resolved the 13 disagreements and recorded a reason for each.
+
+\TODO{Classify the 21 randomly drawn papers (20\% of the included papers) yourself, and report the agreement here. Also decide the two \Ftwo{} papers 2010.05150 and 2606.14029: their policies observe the constraint but not the layout, which makes them context-blind by the rule in Section~\ref{appendix:mapping-classification}.}
+
+\section{Results}\label{appendix:mapping-results}
+
+Table~\ref{tab:mapping-results} gives the counts behind Table~\ref{tab:survey}. \Fzero{} is the most common formulation in both searches, and \Ftwo{} is rare in both. The intervals of \Fone{}, \Ftwo{}, and \Fthree{} overlap in the robotics search, so the mapping does not rank these three there. In all five \Ftwo{} papers, the cost threshold itself varies between contexts and is an input of the policy. None of them studies \Ftwo{} with one threshold for all contexts, as this thesis does.
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \begin{tabular}{@{}llrr@{}}
+        \toprule
+        & Formulation & Multi-task search ($n=41$) & Robotics search ($n=77$) \\
+        \midrule
+        \Fzero & context-blind, aggregate & 22 (54\%, [39, 68]) & 67 (87\%, [78, 93]) \\
+        \Fone & context-conditioned, aggregate & 1 (2\%, [0, 13]) & 2 (3\%, [1, 9]) \\
+        \Ftwo & context-conditioned, per-context & 4 (10\%, [4, 23]) & 2 (3\%, [1, 9]) \\
+        \Fthree & context-blind, per-context & 14 (34\%, [22, 49]) & 6 (8\%, [4, 16]) \\
+        \bottomrule
+    \end{tabular}
+    \caption[Number of studies that adopt each formulation]{Number of included papers that adopt each formulation, with the percentage and its 95\% Wilson interval.}
+    \label{tab:mapping-results}
+\end{table}
+
+Few robotics papers discuss that they train on several contexts. Of the 77 papers, 23 (30\%) describe their problem as covering several tasks or contexts, and 15 (19\%) report whether the constraint holds in each context separately. In the multi-task search, these numbers are 30 (73\%) and 18 (44\%) of 41.
+
+The share of \Fzero{} depends little on the rule for Safety Gym. Without the papers whose only varying quantity appears to be the Safety Gym layout, which we identified by keywords, \Fzero{} accounts for 19 of 38 papers (50\%) in the multi-task search and 51 of 61 (84\%) in the robotics search.
+
+\section{Limitations}\label{appendix:mapping-limitations}
+
+The mapping covers only papers on arXiv, so it underrepresents journal papers on applications and robotics papers without a preprint. The first sample contained eight papers outside arXiv that we could read and that met the criteria, two of which belong to both searches. All eight use \Fzero{}, which suggests that the restriction does not inflate its share. The restriction was a change of plan after this first sample, made because too many full texts were not available.
+
+The search reads only titles and abstracts, and the classification relies on AI models that read excerpts. The models marked their confidence as low for 38 of the 102 included papers, as medium for 63, and as high for one. Individual papers can therefore be missing or misclassified. The gap between \Fzero{} and the other formulations in robotics is much larger than the disagreement that we measured, but the small counts of \Fone{} and \Ftwo{} should be read with care.
+
+\section{Included studies}\label{appendix:mapping-studies}
+
+Table~\ref{tab:mapping-studies} lists the 102 included papers. The last column gives the search that found the paper.
+
+\begingroup
+\footnotesize
+\begin{longtable}{@{}l>{\raggedright\arraybackslash}p{0.62\linewidth}ll@{}}
+    \caption[Included studies of the literature mapping]{Included studies of the literature mapping, sorted by formulation and by arXiv number.}\label{tab:mapping-studies}\\
+    \toprule
+    & Title & arXiv & Search \\
+    \midrule
+    \endfirsthead
+    \toprule
+    & Title & arXiv & Search \\
+    \midrule
+    \endhead
+    \bottomrule
+    \endfoot
+\Fzero & Guided Constrained Policy Optimization for Dynamic Quadrupedal Robot Locomotion & \href{https://arxiv.org/abs/2002.09676}{2002.09676} & robotics \\
+\Fzero & Responsive safety in reinforcement learning by PID Lagrangian Methods & \href{https://arxiv.org/abs/2007.03964}{2007.03964} & robotics \\
+\Fzero & Density Constrained Reinforcement Learning & \href{https://arxiv.org/abs/2106.12764}{2106.12764} & robotics \\
+\Fzero & Towards Safe Reinforcement Learning with a Safety Editor Policy & \href{https://arxiv.org/abs/2201.12427}{2201.12427} & robotics \\
+\Fzero & Log Barriers for Safe Black-box Optimization with Application to Safe Reinforcement Learning & \href{https://arxiv.org/abs/2207.10415}{2207.10415} & robotics \\
+\Fzero & Safe Model-Based Reinforcement Learning With an Uncertainty-Aware Reachability Certificate & \href{https://arxiv.org/abs/2210.07553}{2210.07553} & robotics \\
+\Fzero & Model-based Safe Deep Reinforcement Learning via a Constrained Proximal Policy Optimization Algorithm & \href{https://arxiv.org/abs/2210.07573}{2210.07573} & robotics \\
+\Fzero & Evaluating Model-Free Reinforcement Learning toward Safety-Critical Tasks & \href{https://arxiv.org/abs/2212.05727}{2212.05727} & robotics \\
+\Fzero & AutoCost: Evolving Intrinsic Cost for Zero-Violation Reinforcement Learning & \href{https://arxiv.org/abs/2301.10339}{2301.10339} & robotics \\
+\Fzero & Trust Region-Based Safe Distributional Reinforcement Learning for Multiple Constraints & \href{https://arxiv.org/abs/2301.10923}{2301.10923} & robotics \\
+\Fzero & A Multiplicative Value Function for Safe and Efficient Reinforcement Learning & \href{https://arxiv.org/abs/2303.04118}{2303.04118} & robotics \\
+\Fzero & Generalizable Resource Scaling of 5G Slices using Constrained Reinforcement Learning & \href{https://arxiv.org/abs/2306.09290}{2306.09290} & multi-task \\
+\Fzero & State-wise Constrained Policy Optimization & \href{https://arxiv.org/abs/2306.12594}{2306.12594} & robotics \\
+\Fzero & SafeDreamer: Safe Reinforcement Learning with World Models & \href{https://arxiv.org/abs/2307.07176}{2307.07176} & robotics \\
+\Fzero & Learn With Imagination: Safe Set Guided State-wise Constrained Policy Optimization & \href{https://arxiv.org/abs/2308.13140}{2308.13140} & robotics \\
+\Fzero & Iterative Reachability Estimation for Safe Reinforcement Learning & \href{https://arxiv.org/abs/2309.13528}{2309.13528} & robotics \\
+\Fzero & Evaluation of Constrained Reinforcement Learning Algorithms for Legged Locomotion & \href{https://arxiv.org/abs/2309.15430}{2309.15430} & robotics \\
+\Fzero & Efficient Off-Policy Safe Reinforcement Learning Using Trust Region Conditional Value At Risk & \href{https://arxiv.org/abs/2312.00342}{2312.00342} & robotics \\
+\Fzero & TRC: Trust Region Conditional Value at Risk for Safe Reinforcement Learning & \href{https://arxiv.org/abs/2312.00344}{2312.00344} & robotics \\
+\Fzero & Gradient Shaping for Multi-Constraint Safe Reinforcement Learning & \href{https://arxiv.org/abs/2312.15127}{2312.15127} & robotics \\
+\Fzero & Constrained Reinforcement Learning with Smoothed Log Barrier Function & \href{https://arxiv.org/abs/2403.14508}{2403.14508} & robotics \\
+\Fzero & Imitating Cost-Constrained Behaviors in Reinforcement Learning & \href{https://arxiv.org/abs/2403.17456}{2403.17456} & multi-task \\
+\Fzero & CaT: Constraints as Terminations for Legged Locomotion Reinforcement Learning & \href{https://arxiv.org/abs/2403.18765}{2403.18765} & robotics \\
+\Fzero & Safety through feedback in Constrained RL & \href{https://arxiv.org/abs/2406.19626}{2406.19626} & robotics \\
+\Fzero & Safe CoR: A Dual-Expert Approach to Integrating Imitation Learning and Safe Reinforcement Learning Using Constraint Rewards & \href{https://arxiv.org/abs/2407.02245}{2407.02245} & robotics \\
+\Fzero & FOSP: FINE-TUNING OFFLINE SAFE POLICY THROUGH WORLD MODELS & \href{https://arxiv.org/abs/2407.04942}{2407.04942} & both \\
+\Fzero & SoNIC: Safe Social Navigation with Adaptive Conformal Inference and Constrained Reinforcement Learning & \href{https://arxiv.org/abs/2407.17460}{2407.17460} & both \\
+\Fzero & SoloParkour: Constrained Reinforcement Learning for Visual Locomotion from Privileged Experience & \href{https://arxiv.org/abs/2409.13678}{2409.13678} & robotics \\
+\Fzero & Stage-Wise Reward Shaping for Acrobatic Robots: A Constrained Multi-Objective Reinforcement Learning Approach & \href{https://arxiv.org/abs/2409.15755}{2409.15755} & robotics \\
+\Fzero & Absolute State-wise Constrained Policy Optimization: High-Probability State-wise Constraints Satisfaction & \href{https://arxiv.org/abs/2410.01212}{2410.01212} & robotics \\
+\Fzero & Flipping-based Policy for Chance-Constrained Markov Decision Processes & \href{https://arxiv.org/abs/2410.06474}{2410.06474} & robotics \\
+\Fzero & Adversarial Constrained Policy Optimization: Improving Constrained Reinforcement Learning by Adapting Budgets & \href{https://arxiv.org/abs/2410.20786}{2410.20786} & robotics \\
+\Fzero & DIAL: Distribution-Informed Adaptive Learning of Multi-Task Constraints for Safety-Critical Systems & \href{https://arxiv.org/abs/2501.18086}{2501.18086} & multi-task \\
+\Fzero & Dynamic Object Goal Pushing with Mobile Manipulators Through Model-Free Constrained Reinforcement Learning & \href{https://arxiv.org/abs/2502.01546}{2502.01546} & robotics \\
+\Fzero & Safe Continual Domain Adaptation after Sim2Real Transfer of Reinforcement Learning Policies in Robotics & \href{https://arxiv.org/abs/2503.10949}{2503.10949} & both \\
+\Fzero & Hierarchical Reinforcement Learning for Safe Mapless Navigation with Congestion Estimation & \href{https://arxiv.org/abs/2503.12036}{2503.12036} & both \\
+\Fzero & Depth-Constrained ASV Navigation With Deep RL and Limited Sensing & \href{https://arxiv.org/abs/2504.18253}{2504.18253} & robotics \\
+\Fzero & Learning coordinated badminton skills for legged manipulators & \href{https://arxiv.org/abs/2505.22974}{2505.22974} & robotics \\
+\Fzero & Optimistic Exploration for Risk-Averse Constrained Reinforcement Learning & \href{https://arxiv.org/abs/2507.08793}{2507.08793} & robotics \\
+\Fzero & Constrained Reinforcement Learning for Unstable Point-Feet Bipedal Locomotion Applied to the Bolt Robot & \href{https://arxiv.org/abs/2508.02194}{2508.02194} & both \\
+\Fzero & Towards Generalizable Safety in Crowd Navigation via Conformal Uncertainty Handling & \href{https://arxiv.org/abs/2508.05634}{2508.05634} & both \\
+\Fzero & Learning Fast, Tool-Aware Collision Avoidance for Collaborative Robots & \href{https://arxiv.org/abs/2508.20457}{2508.20457} & robotics \\
+\Fzero & Real-Time Defense Against Coordinated Cyber-Physical Attacks: A Robust Constrained Reinforcement Learning Approach & \href{https://arxiv.org/abs/2509.10999}{2509.10999} & multi-task \\
+\Fzero & SPiDR: A Simple Approach for Zero-Shot Safety in Sim-to-Real Transfer & \href{https://arxiv.org/abs/2509.18648}{2509.18648} & both \\
+\Fzero & Safe In-Context Reinforcement Learning & \href{https://arxiv.org/abs/2509.25582}{2509.25582} & multi-task \\
+\Fzero & Boundary-to-Region Supervision for Offline Safe Reinforcement Learning & \href{https://arxiv.org/abs/2509.25727}{2509.25727} & multi-task \\
+\Fzero & Autonomous Legged Mobile Manipulation for Lunar Surface Operations via Constrained Reinforcement Learning* & \href{https://arxiv.org/abs/2510.12684}{2510.12684} & robotics \\
+\Fzero & KFCPO: Kronecker-Factored Approximated Constrained Policy Optimization & \href{https://arxiv.org/abs/2511.00880}{2511.00880} & robotics \\
+\Fzero & Learning Agile Striker Skills for Humanoid Soccer Robots from Noisy Sensory Input & \href{https://arxiv.org/abs/2512.06571}{2512.06571} & robotics \\
+\Fzero & Learning Safe Autonomous Driving Policies Using Predictive Safety Representations & \href{https://arxiv.org/abs/2512.17586}{2512.17586} & multi-task \\
+\Fzero & SB-TRPO: Towards Safe Reinforcement Learning with Hard Constraints & \href{https://arxiv.org/abs/2512.23770}{2512.23770} & robotics \\
+\Fzero & Safe Langevin Soft Actor Critic & \href{https://arxiv.org/abs/2602.00587}{2602.00587} & both \\
+\Fzero & Stochastic Decision Horizons for Survival-Based Constrained Reinforcement Learning & \href{https://arxiv.org/abs/2602.04599}{2602.04599} & robotics \\
+\Fzero & ECO: Energy-Constrained Optimization With Reinforcement Learning for Humanoid Walking & \href{https://arxiv.org/abs/2602.06445}{2602.06445} & robotics \\
+\Fzero & EpiFlow: Bridging Safety and Performance in Offline Reinforcement Learning via Epigraph-Guided Flow Matching & \href{https://arxiv.org/abs/2602.08054}{2602.08054} & robotics \\
+\Fzero & Fuz-RL: A Fuzzy-Guided Robust Framework for Safe Reinforcement Learning under Uncertainty & \href{https://arxiv.org/abs/2602.20729}{2602.20729} & both \\
+\Fzero & System Design of the Ultra Mobility Vehicle: A Driving, Balancing, and Jumping Bicycle Robot & \href{https://arxiv.org/abs/2602.22118}{2602.22118} & robotics \\
+\Fzero & Integrating LTL Constraints into PPO for Safe Reinforcement Learning & \href{https://arxiv.org/abs/2603.01292}{2603.01292} & robotics \\
+\Fzero & Augmented Lagrangian Multiplier Network for State-wise Safety in Reinforcement Learning & \href{https://arxiv.org/abs/2605.00667}{2605.00667} & multi-task \\
+\Fzero & Stochastic Minimum-Cost Reach-Avoid Reinforcement Learning & \href{https://arxiv.org/abs/2605.11975}{2605.11975} & robotics \\
+\Fzero & Safety-Constrained Reinforcement Learning with Post-Training Reachability Verification for Robot Navigation & \href{https://arxiv.org/abs/2605.14174}{2605.14174} & robotics \\
+\Fzero & Transferable Reinforcement Learning via Probabilistic Latent Embeddings and Dynamic Policy Adaptation for Sim-to-Real Deployment & \href{https://arxiv.org/abs/2605.27659}{2605.27659} & both \\
+\Fzero & COP-Q: Safety-First Reinforcement Learning for Robot Control via Cholesky-Ordered Projection & \href{https://arxiv.org/abs/2606.04749}{2606.04749} & robotics \\
+\Fzero & Safe-RULE: Safe Reinforcement UnLEarning & \href{https://arxiv.org/abs/2606.09559}{2606.09559} & robotics \\
+\Fzero & Robust Fall Recovery for Armless Bipedal-Wheeled Robots via Force-Guided Learning & \href{https://arxiv.org/abs/2606.14270}{2606.14270} & both \\
+\Fzero & CSPO: Constraint-Sensitive Policy Optimization for Safe Reinforcement Learning & \href{https://arxiv.org/abs/2606.14415}{2606.14415} & robotics \\
+\Fzero & Imagine to Ensure Safety in Hierarchical Reinforcement Learning & \href{https://arxiv.org/abs/2606.22509}{2606.22509} & robotics \\
+\Fzero & PPO-EAL: Exact Augmented Lagrangian Proximal Policy Optimization for Safe Robotic Control & \href{https://arxiv.org/abs/2606.27861}{2606.27861} & robotics \\
+\Fzero & Boundary-Seeking Policy Gradient for Safe Reinforcement Learning & \href{https://arxiv.org/abs/2608.10204}{2608.10204} & robotics \\
+\Fzero & Risk-Aware Decision-Making for Autonomous Overtaking: A World Model-Based Mixture-of-Experts Framework & \href{https://arxiv.org/abs/2609.00385}{2609.00385} & multi-task \\
+\Fzero & SCoCaT: Success Conditioned Constrained Reinforcement Learning for Spacecraft Docking & \href{https://arxiv.org/abs/2609.06061}{2609.06061} & robotics \\
+\Fzero & Safe Meta-Reinforcement Learning via Information Space Reachability & \href{https://arxiv.org/abs/2609.15915}{2609.15915} & multi-task \\
+\Fzero & Smoothness as a Constraint for Stable Humanoid Locomotion & \href{https://arxiv.org/abs/2609.24552}{2609.24552} & robotics \\
+\Fzero & Constrained Flow Policy Updates: A Generalized Schrödinger Bridge View & \href{https://arxiv.org/abs/2609.32952}{2609.32952} & robotics \\
+\Fzero & Learning Safety-Constrained Whole-Body Loco-Manipulation for Lunar Surface Operations & \href{https://arxiv.org/abs/2610.15486}{2610.15486} & robotics \\
+\Fzero & Distributionally Robust Chance-Constrained Reinforcement Learning for Home Energy Management under Electric Vehicle Uncertainty & \href{https://arxiv.org/abs/2610.25151}{2610.25151} & multi-task \\
+\Fzero & Accelerating Safe Reinforcement Learning with Massive Parallelism & \href{https://arxiv.org/abs/2611.08273}{2611.08273} & robotics \\
+\Fzero & Towards Probabilistically Safe Reinforcement Learning: Theory and Deployment on Humanoid and Aerial Robots & \href{https://arxiv.org/abs/2611.19616}{2611.19616} & robotics \\
+\addlinespace
+\Fone & Safety Correction from Baseline: Towards the Risk-aware Policy in Robotics via Dual-agent Reinforcement Learning & \href{https://arxiv.org/abs/2212.06998}{2212.06998} & robotics \\
+\Fone & Arm-Constrained Curriculum Learning for Loco-Manipulation of the Wheel-Legged Robot & \href{https://arxiv.org/abs/2403.16535}{2403.16535} & robotics \\
+\Fone & Conditional Sequence Modeling for Safe Reinforcement Learning & \href{https://arxiv.org/abs/2602.08584}{2602.08584} & multi-task \\
+\addlinespace
+\Ftwo & Safe Reinforcement Learning with Natural Language Constraints & \href{https://arxiv.org/abs/2010.05150}{2010.05150} & both \\
+\Ftwo & Sauté RL: Almost Surely Safe Reinforcement Learning Using State Augmentation & \href{https://arxiv.org/abs/2202.06558}{2202.06558} & multi-task \\
+\Ftwo & Utility-Constrained Policy Optimization & \href{https://arxiv.org/abs/2606.14029}{2606.14029} & robotics \\
+\Ftwo & CDCP: Conditional Diffusion Model with Contextual Prompts for Multi-task Offline Safe Reinforcement Learning & \href{https://arxiv.org/abs/2607.03903}{2607.03903} & multi-task \\
+\Ftwo & CORMA: Constraint-Routed Decision Mamba for Generalizable Multi-Constraint Offline Safe Reinforcement Learning & \href{https://arxiv.org/abs/2610.34208}{2610.34208} & multi-task \\
+\addlinespace
+\Fthree & Robust Constrained Reinforcement Learning for Continuous Control with Model Misspecification & \href{https://arxiv.org/abs/2010.10644}{2010.10644} & both \\
+\Fthree & ROI-Constrained Bidding via Curriculum-Guided Bayesian Reinforcement Learning & \href{https://arxiv.org/abs/2206.05240}{2206.05240} & multi-task \\
+\Fthree & Robust Constrained Reinforcement Learning & \href{https://arxiv.org/abs/2209.06866}{2209.06866} & multi-task \\
+\Fthree & Constrained Meta-Reinforcement Learning for Adaptable Safety Guarantee with Differentiable Convex Programming & \href{https://arxiv.org/abs/2312.10230}{2312.10230} & both \\
+\Fthree & Natural Policy Gradient and Actor Critic Methods for Constrained Multi-Task Reinforcement Learning & \href{https://arxiv.org/abs/2405.02456}{2405.02456} & multi-task \\
+\Fthree & A CMDP-WITHIN-ONLINE FRAMEWORK FOR META-SAFE REINFORCEMENT LEARNING & \href{https://arxiv.org/abs/2405.16601}{2405.16601} & multi-task \\
+\Fthree & Constrained Meta Agnostic Reinforcement Learning & \href{https://arxiv.org/abs/2406.14047}{2406.14047} & both \\
+\Fthree & Distributionally Robust Constrained Reinforcement Learning under Strong Duality & \href{https://arxiv.org/abs/2406.15788}{2406.15788} & multi-task \\
+\Fthree & On the Design of Safe Continual RL Methods for Control of Nonlinear Systems & \href{https://arxiv.org/abs/2502.15922}{2502.15922} & robotics \\
+\Fthree & One Subgoal at a Time: Zero-Shot Generalization to Arbitrary Linear Temporal Logic Requirements in Multi-Task Reinforcement Learning & \href{https://arxiv.org/abs/2508.01561}{2508.01561} & multi-task \\
+\Fthree & Rectified Robust Policy Optimization for Model-Uncertain Constrained Reinforcement Learning without Strong Duality & \href{https://arxiv.org/abs/2508.17448}{2508.17448} & multi-task \\
+\Fthree & Primal-Only Actor Critic Algorithm for Robust Constrained Average Cost MDPs & \href{https://arxiv.org/abs/2511.05758}{2511.05758} & multi-task \\
+\Fthree & Constrained Meta Reinforcement Learning with Provable Test-Time Safety & \href{https://arxiv.org/abs/2601.21845}{2601.21845} & both \\
+\Fthree & Latent Q-Barrier Shielding for Safe In-Context Reinforcement Learning & \href{https://arxiv.org/abs/2605.25267}{2605.25267} & multi-task \\
+\Fthree & Robust Peak-cost Constrained Reinforcement Learning & \href{https://arxiv.org/abs/2607.15457}{2607.15457} & multi-task \\
+\Fthree & Algorithm Distillation for Safe In-Context Reinforcement Learning & \href{https://arxiv.org/abs/2611.21524}{2611.21524} & robotics \\
+\end{longtable}
+\endgroup

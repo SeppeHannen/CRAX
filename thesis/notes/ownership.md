@@ -60,6 +60,7 @@ Status values: `todo`, `pass-a`, `pass-b (pN done)`, `owned`.
 | R.6 | `chapters/problem_formulation_and_analysis.tex` | 4.2 Duality gaps in Lagrangian optimization | ~1,800 | todo | AI-drafted; work through examples by hand |
 | R.6 | `chapters/problem_formulation_and_analysis.tex` | 4.3 Curriculum disturbance | ~1,000 | todo | AI-drafted; work through example by hand |
 | R.6 | `chapters/problem_formulation_and_analysis.tex` | 4.4 From theory to experiment | ~500 | todo | AI-drafted |
+| R.6 | `appendices/literature_mapping.tex` | D.1–D.7 Full appendix | ~1,400 | todo | AI-drafted; numbers checked against `notes/literature/literature_mapping.xlsx`. See `docs/PLAN.md`, 6.7 |
 | R.7 | `appendices/proofs.tex` | A.1–A.4 Convexity & conditioned strong duality | ~1,900 | todo | AI-drafted; redo on paper |
 | R.7 | `appendices/proofs.tex` | A.5–A.8 Context-blind characterization & duality-gap examples | ~3,100 | todo | AI-drafted; redo on paper |
 | R.7 | `appendices/proofs.tex` | A.9–A.11 Curriculum invariance & shift | ~2,000 | todo | AI-drafted; redo on paper |
@@ -71,7 +72,7 @@ Status values: `todo`, `pass-a`, `pass-b (pN done)`, `owned`.
 
 Items flagged during Pass A/B that need an external check (paper, proof, or code):
 
-- [ ] **Ch. 1, P3 & Ch. 4 (`tab:survey`):** Survey numbers (`87%` of `n=77` robotics CRL studies adopt F0; `54%` of `n=41` general multi-task CRL) — also open in `docs/PLAN.md` (*Corrections*): explain how the 118 studies were found and classified, or remove the percentages.
+- [ ] **Ch. 1, P3 & Ch. 4 (`tab:survey`):** Survey numbers (`87%` of `n=77` robotics CRL studies adopt F0; `54%` of `n=41` general multi-task CRL) — Appendix D now explains how the studies were found and classified. Still open: the check by Seppe (`docs/PLAN.md`, 6.7). The 87% sentence in Ch. 1 P3 stays as it is (Seppe, 2026-12-25). The two groups overlap: 102 different studies, not 118.
 - [ ] **Ch. 1, P1–P2, P7, P10, P15–P16:** Verify AI-filled citations against `thesis/references.bib` and primary papers.
 
 ## Cross-chapter notes

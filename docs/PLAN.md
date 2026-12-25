@@ -17,8 +17,8 @@ Follow these steps from top to bottom. When the last step is done, the thesis is
 Last updated: 2026-12-25.
 
 - **Snellius is closed until after Christmas** (Seppe, 2026-12-23; the reopening date is not known here). Phase 3 waits for it. Decided: stage 1 of tuning does not run on the local GPU, where it would take about 3.5 days without a break.
-- **Active now:** Phase R is underway (workflow and section-level tracker in `thesis/notes/ownership.md`; Seppe writes his own paragraphs). **R.1 (Chapter 1, Introduction)** finished on 2026-12-25 (rewritten to 1,174 words, RQ1/RQ2/RQ4 tightened and synced to Chapter 5 and `DESIGN.md`). Next in Phase R: **R.2 (Chapter 5, Empirical analysis)**.
-- **Next for Seppe (no GPU needed):** continue Phase R (R.1 to R.4 before Phase 3); find out when Snellius reopens; ask when the supervisors want the draft (0.2); settle the corrections that are left (*Corrections*).
+- **Active now:** Phase R is underway (workflow and section-level tracker in `thesis/notes/ownership.md`; Seppe writes his own paragraphs). **R.1 (Chapter 1, Introduction)** finished on 2026-12-25 (rewritten to 1,174 words, RQ1/RQ2/RQ4 tightened and synced to Chapter 5 and `DESIGN.md`). Next in Phase R: **R.2 (Chapter 5, Empirical analysis)**. Appendix D (how the literature survey was done) is drafted; what is left of it is step 6.7.
+- **Next for Seppe (no GPU needed):** continue Phase R (R.1 to R.4 before Phase 3); find out when Snellius reopens; ask when the supervisors want the draft (0.2); settle the corrections that are left (*Corrections*); check the literature survey (6.7); ask about the rules on AI use (7.1).
 - **Next for Claude, before Snellius reopens:** draft the three conclusions with Seppe (1.9).
 - **Next for Claude, once Snellius is open (ask Seppe before every GPU run):**
   1. The repeated smoke test (2.9).
@@ -149,12 +149,13 @@ Estimated cost: about 24,800 SBU.
 | 6.4 | Revise Future work: repeat with other architectures, environments, and algorithms. | Seppe | Future work follows directly from the limitations. | todo |
 | 6.5 | Check that the Introduction promises only what the thesis delivers. | Seppe | Every listed contribution maps to a section. | todo |
 | 6.6 | Write the abstract, then the preface. | Seppe | Both exist. | todo |
+| 6.7 | Check the literature survey (Appendix D): classify the 21 papers of the sheet *Verify (20%)* in `literature_mapping.xlsx`, and decide whether arXiv 2010.05150 and 2606.14029 are F2 or F3 (the policy does not observe the layout, so the survey's own rule says F3). Needs no GPU; do it before 7.3. | Seppe, Claude updates the text | The agreement is in Appendix D, and Table 4.1 and the Introduction match the final counts. | todo |
 
 ## Phase 7. Hand in and defend
 
 | # | Step | Who | Done when | Status |
 |---|---|---|---|---|
-| 7.1 | Check the rules of TU/e and of the supervisors on AI use, and write the AI statement. Most of the first draft was written by an AI model. **Ask early.** | Seppe | The AI statement is accepted. | todo |
+| 7.1 | Check the rules of TU/e and of the supervisors on AI use, and write the AI statement. Most of the first draft was written by an AI model, and AI models screened and classified the papers of the literature survey (Appendix D). The check of 6.7 does not replace this statement. **Ask early.** | Seppe | The AI statement is accepted. | todo |
 | 7.2 | Ask what else TU/e requires: forms, committee, plagiarism check, and publication. **Ask early.** | Seppe | Every requirement is added to this phase. | todo |
 | 7.3 | Send the full draft to the supervisors and address their comments. Ask Dr. Simão then whether the propositions named in `thesis/appendices/review_notes.tex` are new, and to check the SCG decisions of 1.7. | Seppe | All supervisor comments are answered. | todo |
 | 7.4 | Turn off review notes, remove every TODO, delete unused references, and build the PDF. | Claude | A clean PDF build. | todo |
@@ -176,7 +177,7 @@ A part is `done` when Seppe can explain it without notes, state why each claim h
 | R.3 | Appendix B, Implementation | 2,300 | phase 3 | Whether the text matches what the code does | todo |
 | R.4 | Appendix C, Protocol | 2,200 | phase 3 | Every promise made here must be kept | todo |
 | R.5 | Chapter 3, Background | 3,900 | phase 6 | Duality, occupancy measures, PLR, and SCG | todo |
-| R.6 | Chapter 4, Formulations and theory | 4,800 | phase 6 | Work through the three examples by hand; check the survey table | todo |
+| R.6 | Chapter 4, Formulations and theory | 4,800 | phase 6 | Work through the three examples by hand; check the survey table and Appendix D (literature mapping) | todo |
 | R.7 | Appendix A, Proofs | 7,000 | phase 6 | Redo every proof on paper | todo |
 | R.8 | Chapter 2, Related work | 1,700 | phase 6 | Open the papers that support each claim | todo |
 
@@ -270,7 +271,6 @@ Ten corrections are in the text since 2026-12-23. These items still wait to be f
 | Where | What to fix |
 |---|---|
 | Appendix C and a Chapter 5 caption | The standard error range of 0.6 to 2.8 comes from older runs. New runs have rare, very expensive episodes; verify this in step 4.3. |
-| Chapter 4, survey table | Explain how the 118 studies were found and classified, or remove the percentages (the Introduction also cites them). |
 | Chapter 2 or 3 | Read R. Toonen's TU/e thesis (2024) on curricula in constrained RL (supervised by Dr. Simão), and cite it if relevant. |
 
 ## Questions for the defence

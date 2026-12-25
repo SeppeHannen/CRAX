@@ -35,7 +35,7 @@ How it works:
 ## Status (21 December 2026)
 
 - **Author-owned:** Chapter 1 (Introduction) and Chapter 5 (Empirical analysis).
-- **AI-drafted (less certain):** Chapters 2 to 4, Chapter 7 (Future work, to be revised after the results), Appendices A to C, and `notes/`. These were written by an AI model and checked by independent AI review, but have not yet had the author's detailed review.
+- **AI-drafted (less certain):** Chapters 2 to 4, Chapter 7 (Future work, to be revised after the results), Appendices A to D, and `notes/`. These were written by an AI model and checked by independent AI review, but have not yet had the author's detailed review. Appendix D (literature mapping, added on 25 December 2026) has not had the independent AI review either.
 - **No experiment of this design has been run.** All tables and figures in Sections 5.7 to 5.10 are mock-ups generated from invented data.
 - **Not yet written:** results, conclusions, abstract, and preface.
 
@@ -46,7 +46,7 @@ How it works:
 | `thesis.tex` | Main LaTeX file: packages, notation macros, and chapter order |
 | `thesis.pdf` | Compiled PDF of the thesis |
 | `chapters/` | Abstract, preface, and Chapters 1 to 7 |
-| `appendices/proofs.tex`, `implementation.tex`, `protocol.tex` | Appendices A, B, and C |
+| `appendices/proofs.tex`, `implementation.tex`, `protocol.tex`, `literature_mapping.tex` | Appendices A, B, C, and D |
 | `appendices/review_notes.tex` | Author notes: open decisions, what the code still needs, and what was verified. Printed at the end of the PDF; not part of the thesis |
 | `references.bib` | 129 bibliography entries, each verified against a primary source |
 | `figure_scripts/planned_results.py` | Entry point that runs `study/` to generate every mock table and figure in Chapter 5 |
@@ -55,5 +55,5 @@ How it works:
 | `notes/DESIGN.md` | Condensed index of the experimental design, settled decisions, and open points |
 | `notes/ownership.md` | Phase R workflow and section-level tracker for Seppe's full rewrite/ownership pass |
 | `notes/facts_implementation.md` | Code facts read from commit `3786d1f`, with file paths and line numbers. Out of date: the code has changed since |
-| `notes/literature/` | Reading notes on source papers |
+| `notes/literature/` | Reading notes on source papers, and the workbook and handover of the literature mapping behind Appendix D |
 | `AGENTS.md` | Instructions for coding agents working in `thesis/` |

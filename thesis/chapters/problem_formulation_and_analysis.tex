@@ -85,7 +85,7 @@ For instance, \Fthree{} solves $\max_{\pi \in \Pblind} J_r^{\mu}(\pi)$ subject t
     \label{fig:formulations_quadrant}
 \end{figure}
 
-Table~\ref{tab:survey} summarizes which formulations appear in prior work. In robotics, 87\% of surveyed studies adopt \Fzero{}, typically without examining how environment randomization changes safety semantics or optimization. General multi-task CRL is more balanced, with about a third of studies using \Fthree{}.
+Table~\ref{tab:survey} summarizes which formulations appear in prior work. It is based on a systematic mapping of CRL studies that are available on arXiv and train a policy on more than one context (Appendix~\ref{appendix:literature-mapping}). In robotics, 87\% of these studies adopt \Fzero{}, and only 30\% describe their problem as covering several tasks or contexts. General multi-task CRL is more balanced, with about a third of studies using \Fthree{}.
 
 \begin{table}[ht]
     \centering
@@ -99,7 +99,7 @@ Table~\ref{tab:survey} summarizes which formulations appear in prior work. In ro
         \Fthree & context-blind, per-context & 34\% & 8\% \\
         \bottomrule
     \end{tabular}
-    \caption[Share of surveyed studies that adopt each formulation]{Share of surveyed studies adopting each formulation. Percentages are rounded and therefore need not sum to 100. \TODO{Describe how the studies were found and classified, and list them in an appendix.}}
+    \caption[Share of surveyed studies that adopt each formulation]{Share of surveyed studies adopting each formulation. The two groups overlap. Percentages are rounded and therefore need not sum to 100. Appendix~\ref{appendix:literature-mapping} describes how the studies were found and classified.}
     \label{tab:survey}
 \end{table}
 
